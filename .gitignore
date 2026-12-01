@@ -1,0 +1,50 @@
+# Compiled C/C++ binaries & object files
+*.exe
+*.out
+*.o
+*.obj
+*.dll
+*.so
+*.dylib
+*.pdb
+build/
+
+# Large generated datasets (reproducible via scripts/generate_data.py)
+data/large_*
+*.bin
+*.dat
+
+# LaTeX build artifacts (keep .tex, .bib, figures and final .pdf only)
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.lot
+*.nav
+*.out
+*.run.xml
+*.snm
+*.synctex.gz
+*.toc
+*.vrb
+
+# Python cache
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# IDE & OS metadata
+.vscode/
+.cache/
+compile_commands.json
+.DS_Store
+Thumbs.db
+
+# Internal team planning docs (keep local)
+KeHoach_ChiaViec_TTSS_2026-1.html
+KeHoach_ChiaViec_TTSS_2026-1.pdf
