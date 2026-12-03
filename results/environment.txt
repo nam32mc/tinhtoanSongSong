@@ -1,0 +1,8 @@
+Timestamp: 2026-12-03T23:17:42.714550
+CPU: 12th Gen Intel(R) Core(TM) i5-12500H
+Logical CPUs: 16
+RAM: 31.74 GB
+OS: Windows-11-10.0.26200-SP0 (AMD64)
+Compiler: g++ (MinGW-W64 x86_64-ucrt-posix-seh, built by Brecht Sanders, r8) 13.2.0
+Flags: -std=c++17 -O3 -fopenmp -Wall -Wextra
+Python: 3.13.13
