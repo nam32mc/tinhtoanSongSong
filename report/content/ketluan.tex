@@ -1,0 +1,43 @@
+% Chương Kết luận và Hướng phát triển
+
+\chapter*{Kết luận và hướng phát triển}
+\addcontentsline{toc}{chapter}{Kết luận và hướng phát triển}
+\label{ch:conclusion}
+
+\section*{1. Tổng kết kết quả đạt được}
+Trong khuôn khổ đồ án môn học \textit{Lập trình Tính toán Song song (2026-1)}, nhóm đã xây dựng hoàn chỉnh, sạch từ đầu hệ thống mã nguồn C++17 + OpenMP, bộ kiểm thử tự động, quy trình đo đạc thống kê bền vững (warm-up, lặp 5--7 lần, báo cáo Median, Min--Max, IQR, Std), công cụ trực quan hóa đọc trực tiếp từ CSV và tài liệu thiết kế PCAM cho cả hai bài toán trên nền tảng CPU lai Intel Core i5-12500H (4~P-cores + 8~E-cores, 16 luồng logic, 32~GB RAM, \texttt{g++ 13.2.0 -O3 -fopenmp}):
+
+\begin{itemize}
+  \item \textbf{Bài chung A1 (Tích vô hướng hai vector):}
+  \begin{itemize}
+    \item Hoàn thiện thiết kế 4 bước PCAM và cài đặt bản tuần tự cùng 3 phương án OpenMP (\texttt{omp\_reduction}, \texttt{omp\_local\_padded} căn chỉnh 64~bytes chống False Sharing, và đối chứng \texttt{omp\_atomic}) kết hợp 3 chiến lược lập lịch (\texttt{static}, \texttt{dynamic}, \texttt{guided}).
+    \item Khẳng định bằng số liệu thực đo bản chất \textbf{Memory-Bound} ($I = 0{,}125$~FLOP/byte): với $N = 100\text{M}$ ($1{,}6$~GB), \texttt{omp\_reduction} bão hòa ở mức tăng tốc \textbf{3{,}14$\times$} ($213{,}10\text{ ms} \to 67{,}85\text{ ms}$, băng thông hiệu dụng $\approx 23{,}6$~GB/s); tại $N = 50\text{M}$, phương án \texttt{omp\_local\_padded} đạt đỉnh \textbf{4{,}62$\times$} ở 8 luồng ($29{,}07$~ms), vượt xa \texttt{omp\_atomic} ($0{,}04\times$, chậm hơn trên 115 lần do tranh chấp đường cache).
+    \item Toàn bộ kiểm thử đơn vị và tích hợp đạt 100\% PASS, sai số tương đối $\text{max\_rel\_err} \le 2 \times 10^{-12} \ll 10^{-9}$.
+  \end{itemize}
+
+  \item \textbf{Bài riêng A2 --- Chủ đề 6 (Phân cụm K-Means song song đa chiều):}
+  \begin{itemize}
+    \item Cài đặt K-Means tổng quát $D$ chiều dùng mảng phẳng liền kề $N \times D$, hỗ trợ cả khởi tạo \texttt{Random} và \texttt{K-Means++} (song song hóa bước tính khoảng cách $D(x)^2$), xử lý cụm rỗng an toàn, tính hàm mục tiêu Inertia/SSE và đối chứng 3 cơ chế xử lý tranh chấp pha cập nhật tâm (\texttt{omp\_local\_det} xác định 100\%, \texttt{omp\_critical} và \texttt{omp\_atomic}).
+    \item Khảo sát toàn diện 5 trục thực nghiệm: với \texttt{schedule(static)}, \texttt{omp\_local\_det} đạt Speedup \textbf{6{,}01$\times$} tại $N=2\text{M}$ (12T) và tăng mạnh theo cường độ tính toán khi nâng số chiều ($6{,}10\times \to 7{,}02\times$ khi $D: 2 \to 32$) hay số cụm ($5{,}63\times \to 7{,}83\times$ khi $K: 8 \to 64$).
+    \item Chứng minh rõ ưu thế của \texttt{omp\_local\_det} (cấp phát bộ đệm ngoài vòng lặp, căn chỉnh 64B, gộp theo thứ tự \texttt{tid}) so với \texttt{omp\_atomic} (chỉ đạt $1{,}20\times$ vì pha Update bị nghẽn $1992$~ms). Đặc biệt, trên CPU lai 4P+8E, chiến lược \texttt{schedule(dynamic)} đẩy Speedup của \texttt{omp\_local\_det} lên tới \textbf{8{,}63$\times$} ở 16 luồng (vượt xa \texttt{static} $5{,}57\times$) nhờ cân bằng tải hiệu quả giữa P-core và E-core.
+    \item Khẳng định ưu thế chất lượng hội tụ của \texttt{K-Means++} (giảm median Inertia/SSE từ $87{,}66 \times 10^6$ xuống $34{,}38 \times 10^6$ qua 5 seeds, tốt hơn $\approx 2{,}55\times$) đồng thời đạt \textbf{0 mismatches} (\texttt{inertia\_rel\_diff} $= 0$) so với bản tuần tự trên mọi cấu hình.
+  \end{itemize}
+\end{itemize}
+
+\section*{2. Bài học rút ra về lập trình song song}
+Qua thực nghiệm trên hai bài toán đại diện cho hai thái cực hiệu năng khác nhau (\textit{Memory-Bound} ở A1 và \textit{Compute-Intensive} ở A2), nhóm rút ra bốn bài học cốt lõi:
+\begin{enumerate}
+  \item \textbf{Đặc trưng phần cứng và cường độ tính toán quyết định giới hạn Speedup:} Cùng trên một CPU 12 nhân / 16 luồng, bài toán nghẽn băng thông như Dot Product bão hòa sớm ở $3{,}1$--$4{,}6\times$, trong khi K-Means có cường độ tính toán $O(N \cdot K \cdot D)$ cao hơn đạt tới $7{,}8$--$8{,}6\times$.
+  \item \textbf{Tránh đồng bộ mịn và False Sharing:} Sử dụng \texttt{omp atomic} trực tiếp trong vòng lặp nóng làm tê liệt hiệu năng; ngược lại, tích lũy trên bộ đệm cục bộ căn chỉnh 64~bytes kết hợp gộp xác định vừa cho tốc độ cao vừa đảm bảo tính tái lập tuyệt đối.
+  \item \textbf{Lập lịch động có giá trị thực tế trên CPU kiến trúc lai:} Với tải nặng trên các CPU hiện đại gồm nhân hiệu năng cao (P-core) và nhân tiết kiệm điện (E-core), \texttt{schedule(dynamic)} / \texttt{guided} giúp giảm rõ rệt thời gian chờ rào chắn so với \texttt{schedule(static)}.
+  \item \textbf{Phương pháp đo đạc khoa học:} Luôn tách phạm vi đo (khởi tạo, I/O, từng pha tính toán), chạy warm-up, lặp đo nhiều lần và sử dụng Median/IQR thay vì một lần đo đơn lẻ để loại trừ nhiễu hệ thống.
+\end{enumerate}
+
+\section*{3. Hạn chế và hướng phát triển}
+Bên cạnh các kết quả đạt được, đồ án vẫn còn một số hạn chế mở ra các hướng nghiên cứu và cải tiến tiếp theo:
+\begin{itemize}
+  \item \textbf{Tối ưu mức vi kiến trúc (SIMD tường minh \& bố cục SoA):} Kết hợp chỉ thị \texttt{\#pragma omp simd} hoặc tập lệnh nội tại AVX2/FMA cùng bố cục dữ liệu \textit{Structure of Arrays} (SoA) để tối ưu hơn nữa tốc độ tính khoảng cách Euclid và tích vô hướng.
+  \item \textbf{Giảm số phép tính khoảng cách trong K-Means:} Áp dụng thuật toán bất đẳng thức tam giác (như Elkan hoặc Hamerly K-Means) để loại bỏ các phép tính khoảng cách dư thừa khi tâm cụm ít dịch chuyển ở các vòng lặp cuối.
+  \item \textbf{Mở rộng sang tính toán không đồng nhất và phân tán:} Triển khai K-Means và Dot Product trên GPU (CUDA / SYCL / OpenMP target offload) hoặc mô hình lai MPI + OpenMP cho bài toán dữ liệu siêu lớn vượt quá dung lượng RAM của một nút đơn lẻ.
+  \item \textbf{Kiểm soát gắn nhân (Thread Affinity):} Khảo sát sâu hơn tác động của các biến môi trường \texttt{OMP\_PROC\_BIND} và \texttt{OMP\_PLACES} để kiểm soát việc ánh xạ luồng lên từng nhóm P-core/E-core cụ thể.
+\end{itemize}
