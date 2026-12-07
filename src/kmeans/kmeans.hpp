@@ -8,18 +8,11 @@
 
 namespace ttss {
 
-#ifndef TTSS_OMP_SCHED_DEFINED
-#define TTSS_OMP_SCHED_DEFINED
-enum class OmpSched { STATIC, DYNAMIC, GUIDED };
-#endif
-
 enum class InitMethod { RANDOM, KMEANS_PP };
 
 enum class KMeansMethod {
     SEQ,
-    OMP_LOCAL_DET,
-    OMP_CRITICAL,
-    OMP_ATOMIC
+    OMP
 };
 
 struct Dataset {
@@ -36,8 +29,6 @@ struct KMeansConfig {
     uint64_t seed = 42;
     InitMethod init = InitMethod::KMEANS_PP;
     KMeansMethod method = KMeansMethod::SEQ;
-    OmpSched sched = OmpSched::STATIC;
-    int chunk = 0;  // 0 = mac dinh cua OpenMP
 };
 
 struct KMeansResult {

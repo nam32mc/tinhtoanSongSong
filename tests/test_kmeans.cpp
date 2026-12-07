@@ -113,24 +113,17 @@ void test_sample_csv_analytical() {
     check_true("sample_csv_seq_centroids",
                centroids_match_unordered(seq_res.centroids, expected_centers, 2));
 
-    for (ttss::KMeansMethod m : {ttss::KMeansMethod::OMP_LOCAL_DET,
-                                 ttss::KMeansMethod::OMP_CRITICAL,
-                                 ttss::KMeansMethod::OMP_ATOMIC}) {
-        for (int t : {1, 4, 8}) {
-            ttss::KMeansConfig par_cfg = seq_cfg;
-            par_cfg.method = m;
-            par_cfg.num_threads = t;
-            const ttss::KMeansResult par_res = ttss::kmeans_omp(ds, par_cfg);
-            const std::string tag = "sample_csv_m" + std::to_string(static_cast<int>(m)) +
-                                    "_t" + std::to_string(t);
-            expect_near(tag + "_sse", par_res.inertia, expected_sse);
-            check_true(tag + "_centroids",
-                       centroids_match_unordered(par_res.centroids, expected_centers, 2));
-            if (m == ttss::KMeansMethod::OMP_LOCAL_DET) {
-                check_true(tag + "_0_mismatches",
-                           count_mismatches(seq_res.labels, par_res.labels) == 0);
-            }
-        }
+    for (int t : {1, 4, 8}) {
+        ttss::KMeansConfig par_cfg = seq_cfg;
+        par_cfg.method = ttss::KMeansMethod::OMP;
+        par_cfg.num_threads = t;
+        const ttss::KMeansResult par_res = ttss::kmeans_omp(ds, par_cfg);
+        const std::string tag = "sample_csv_omp_t" + std::to_string(t);
+        expect_near(tag + "_sse", par_res.inertia, expected_sse);
+        check_true(tag + "_centroids",
+                   centroids_match_unordered(par_res.centroids, expected_centers, 2));
+        check_true(tag + "_0_mismatches",
+                   count_mismatches(seq_res.labels, par_res.labels) == 0);
     }
 }
 
@@ -155,7 +148,7 @@ void test_monotonic_inertia() {
         cfg.num_threads = 1;
         const ttss::KMeansResult seq_r = ttss::kmeans_seq(ds, cfg);
 
-        cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
+        cfg.method = ttss::KMeansMethod::OMP;
         cfg.num_threads = 4;
         const ttss::KMeansResult omp_r = ttss::kmeans_omp(ds, cfg);
 
@@ -173,7 +166,7 @@ void test_monotonic_inertia() {
     }
 
     check_true("monotonic_inertia_seq", seq_mono);
-    check_true("monotonic_inertia_omp_local_det", omp_mono);
+    check_true("monotonic_inertia_omp", omp_mono);
     check_true("monotonic_steps_omp_matches_seq", exact_match);
 }
 
@@ -192,39 +185,28 @@ void test_variants_2d_and_8d() {
 
             const ttss::KMeansResult seq_res = ttss::kmeans_seq(ds, base_cfg);
 
-            for (ttss::KMeansMethod m : {ttss::KMeansMethod::OMP_LOCAL_DET,
-                                         ttss::KMeansMethod::OMP_CRITICAL,
-                                         ttss::KMeansMethod::OMP_ATOMIC}) {
-                for (ttss::OmpSched sc : {ttss::OmpSched::STATIC,
-                                          ttss::OmpSched::DYNAMIC,
-                                          ttss::OmpSched::GUIDED}) {
-                    for (int t : {1, 2, 4, 8, 16}) {
-                        ttss::KMeansConfig cfg = base_cfg;
-                        cfg.method = m;
-                        cfg.sched = sc;
-                        cfg.num_threads = t;
-                        const ttss::KMeansResult par_res = ttss::kmeans_omp(ds, cfg);
+            for (int t : {1, 2, 4, 8, 16}) {
+                ttss::KMeansConfig cfg = base_cfg;
+                cfg.method = ttss::KMeansMethod::OMP;
+                cfg.num_threads = t;
+                const ttss::KMeansResult par_res = ttss::kmeans_omp(ds, cfg);
 
-                        const size_t mismatches = count_mismatches(seq_res.labels, par_res.labels);
-                        const double rel_err = std::fabs(par_res.inertia - seq_res.inertia) /
-                                               std::max(seq_res.inertia, 1e-12);
-                        if (mismatches != 0 || rel_err > 1e-9) {
-                            std::cerr << "[FAIL] variant d=" << dim
-                                      << " init=" << static_cast<int>(init_m)
-                                      << " method=" << static_cast<int>(m)
-                                      << " sched=" << static_cast<int>(sc)
-                                      << " t=" << t
-                                      << " mismatches=" << mismatches
-                                      << " rel_err=" << rel_err << "\n";
-                            ++g_failed;
-                            return;
-                        }
-                    }
+                const size_t mismatches = count_mismatches(seq_res.labels, par_res.labels);
+                const double rel_err = std::fabs(par_res.inertia - seq_res.inertia) /
+                                       std::max(seq_res.inertia, 1e-12);
+                if (mismatches != 0 || rel_err > 1e-9) {
+                    std::cerr << "[FAIL] variant d=" << dim
+                              << " init=" << static_cast<int>(init_m)
+                              << " t=" << t
+                              << " mismatches=" << mismatches
+                              << " rel_err=" << rel_err << "\n";
+                    ++g_failed;
+                    return;
                 }
             }
         }
     }
-    check_true("variants_2d_8d_0_mismatches_all_methods_scheds_1_to_16_threads", true);
+    check_true("variants_2d_8d_0_mismatches_1_to_16_threads", true);
 }
 
 void test_empty_cluster_and_edge_cases() {
@@ -242,7 +224,7 @@ void test_empty_cluster_and_edge_cases() {
     dup_cfg.method = ttss::KMeansMethod::SEQ;
 
     const ttss::KMeansResult dup_seq = ttss::kmeans_seq(dup_ds, dup_cfg);
-    dup_cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
+    dup_cfg.method = ttss::KMeansMethod::OMP;
     dup_cfg.num_threads = 4;
     const ttss::KMeansResult dup_omp = ttss::kmeans_omp(dup_ds, dup_cfg);
 
@@ -261,7 +243,7 @@ void test_empty_cluster_and_edge_cases() {
     ttss::KMeansConfig k1_cfg;
     k1_cfg.k = 1;
     k1_cfg.max_iters = 10;
-    k1_cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
+    k1_cfg.method = ttss::KMeansMethod::OMP;
     k1_cfg.num_threads = 4;
     const ttss::KMeansResult k1_res = ttss::kmeans_omp(sample, k1_cfg);
     // Mean of sample: x = (0*4 + 10*4 + 0*4)/12 = 10/3, y = (0*4 + 0*4 + 10*4)/12 = 10/3
@@ -273,7 +255,7 @@ void test_empty_cluster_and_edge_cases() {
     kn_cfg.k = static_cast<int>(sample.n);
     kn_cfg.max_iters = 10;
     kn_cfg.init = ttss::InitMethod::RANDOM;
-    kn_cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
+    kn_cfg.method = ttss::KMeansMethod::OMP;
     kn_cfg.num_threads = 4;
     const ttss::KMeansResult kn_res = ttss::kmeans_omp(sample, kn_cfg);
     expect_near("k_equals_n_zero_inertia", kn_res.inertia, 0.0);
@@ -314,7 +296,7 @@ void test_kmeans_pp_vs_random_quality() {
         cfg.max_iters = 50;
         cfg.tol = 1e-6;
         cfg.seed = static_cast<uint64_t>(s);
-        cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
+        cfg.method = ttss::KMeansMethod::OMP;
         cfg.num_threads = 4;
 
         cfg.init = ttss::InitMethod::RANDOM;

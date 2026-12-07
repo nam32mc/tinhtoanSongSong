@@ -23,19 +23,8 @@ std::string to_string(ttss::InitMethod init) {
 
 std::string to_string(ttss::KMeansMethod method) {
     switch (method) {
-        case ttss::KMeansMethod::SEQ:           return "seq";
-        case ttss::KMeansMethod::OMP_LOCAL_DET: return "omp_local_det";
-        case ttss::KMeansMethod::OMP_CRITICAL:  return "omp_critical";
-        case ttss::KMeansMethod::OMP_ATOMIC:    return "omp_atomic";
-    }
-    return "unknown";
-}
-
-std::string to_string(ttss::OmpSched sched) {
-    switch (sched) {
-        case ttss::OmpSched::STATIC:  return "static";
-        case ttss::OmpSched::DYNAMIC: return "dynamic";
-        case ttss::OmpSched::GUIDED:  return "guided";
+        case ttss::KMeansMethod::SEQ: return "seq";
+        case ttss::KMeansMethod::OMP: return "omp";
     }
     return "unknown";
 }
@@ -140,7 +129,7 @@ BenchSummaryOut run_kmeans_case(const std::string& experiment,
             std::to_string(run_cfg.k),
             to_string(run_cfg.init),
             to_string(run_cfg.method),
-            to_string(run_cfg.sched),
+            "static",
             std::to_string(run_cfg.num_threads),
             std::to_string(r),
             ttss::fmt_double(io_ms, 4),
@@ -177,7 +166,7 @@ BenchSummaryOut run_kmeans_case(const std::string& experiment,
         std::to_string(base_cfg.k),
         to_string(base_cfg.init),
         to_string(base_cfg.method),
-        to_string(base_cfg.sched),
+        "static",
         std::to_string(base_cfg.num_threads),
         std::to_string(runs),
         ttss::fmt_double(io_ms, 4),
@@ -205,7 +194,6 @@ BenchSummaryOut run_kmeans_case(const std::string& experiment,
               << " K=" << base_cfg.k
               << " init=" << to_string(base_cfg.init)
               << " | " << to_string(base_cfg.method)
-              << " (" << to_string(base_cfg.sched) << ")"
               << " | T=" << base_cfg.num_threads
               << " | median=" << ttss::fmt_double(comp_st.median, 2) << " ms"
               << " | speedup=" << ttss::fmt_double(speedup, 2) << "x"
@@ -222,7 +210,6 @@ int main(int argc, char** argv) {
         bool quick_mode = false;
         int runs = 5;
         int max_iters = 50;
-        int chunk = 1024;
         uint64_t seed = 42;
         std::string out_dir = "results";
         std::string input_csv;
@@ -237,7 +224,7 @@ int main(int argc, char** argv) {
             } else if (arg == "--max-iters" && i + 1 < argc) {
                 max_iters = std::stoi(argv[++i]);
             } else if (arg == "--chunk" && i + 1 < argc) {
-                chunk = std::stoi(argv[++i]);
+                ++i;  // Bo qua neu co truyen --chunk
             } else if (arg == "--seed" && i + 1 < argc) {
                 seed = std::stoull(argv[++i]);
             } else if (arg == "--outdir" && i + 1 < argc) {
@@ -247,7 +234,7 @@ int main(int argc, char** argv) {
             } else if (arg == "--k" && i + 1 < argc) {
                 input_k = std::stoi(argv[++i]);
             } else if (arg == "--help" || arg == "-h") {
-                std::cout << "Usage: kmeans [--quick] [--runs R] [--max-iters M] [--chunk C] "
+                std::cout << "Usage: kmeans [--quick] [--runs R] [--max-iters M] "
                              "[--seed S] [--outdir DIR] [--input CSV --k K]\n";
                 return 0;
             }
@@ -290,7 +277,6 @@ int main(int argc, char** argv) {
             cfg.k = input_k;
             cfg.max_iters = max_iters;
             cfg.seed = seed;
-            cfg.chunk = chunk;
             cfg.init = ttss::InitMethod::KMEANS_PP;
             cfg.method = ttss::KMeansMethod::SEQ;
             cfg.num_threads = 1;
@@ -300,7 +286,7 @@ int main(int argc, char** argv) {
 
             const std::vector<int> csv_threads =
                 quick_mode ? std::vector<int>{1, 4} : std::vector<int>{1, 2, 4, 8, 16};
-            cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
+            cfg.method = ttss::KMeansMethod::OMP;
             for (int t : csv_threads) {
                 cfg.num_threads = t;
                 run_kmeans_case("csv_input", ds, io_ms, cfg, {}, &seq_out.run_results,
@@ -352,7 +338,6 @@ int main(int argc, char** argv) {
             cfg.k = scaling_k;
             cfg.max_iters = max_iters;
             cfg.seed = seed;
-            cfg.chunk = chunk;
             cfg.init = ttss::InitMethod::KMEANS_PP;
             cfg.method = ttss::KMeansMethod::SEQ;
             cfg.num_threads = 1;
@@ -360,7 +345,7 @@ int main(int argc, char** argv) {
             const BenchSummaryOut seq_out = run_kmeans_case(
                 "scaling_n", ds, data_gen_ms, cfg, {}, nullptr, 0.0, runs, runs_csv, summary_csv);
 
-            cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
+            cfg.method = ttss::KMeansMethod::OMP;
             for (int t : scaling_threads) {
                 cfg.num_threads = t;
                 run_kmeans_case("scaling_n", ds, data_gen_ms, cfg, {}, &seq_out.run_results,
@@ -369,62 +354,7 @@ int main(int argc, char** argv) {
         }
 
         // ====================================================================
-        // Thi nghiem 2: So sanh 3 phuong an xu ly tranh chap & Schedule
-        // ====================================================================
-        const size_t cmp_n = quick_mode ? 100000 : 500000;
-        const size_t cmp_d = quick_mode ? 4 : 8;
-        const int cmp_k = quick_mode ? 8 : 16;
-        const std::vector<int> cmp_threads =
-            quick_mode ? std::vector<int>{1, 4}
-                       : std::vector<int>{1, 4, 8, 12, 16};
-
-        {
-            ttss::Timer data_timer;
-            const ttss::Dataset ds =
-                ttss::generate_gaussian_blobs(cmp_n, cmp_d, cmp_k, seed, 4.5, 12.0);
-            const double data_gen_ms = data_timer.elapsed_ms();
-
-            ttss::KMeansConfig cfg;
-            cfg.k = cmp_k;
-            cfg.max_iters = max_iters;
-            cfg.seed = seed;
-            cfg.chunk = chunk;
-            cfg.init = ttss::InitMethod::KMEANS_PP;
-            cfg.method = ttss::KMeansMethod::SEQ;
-            cfg.num_threads = 1;
-
-            const BenchSummaryOut seq_out = run_kmeans_case(
-                "method_schedule", ds, data_gen_ms, cfg, {}, nullptr, 0.0, runs, runs_csv, summary_csv);
-
-            // 2a. 3 phuong an xu ly tranh chap (static schedule)
-            for (ttss::KMeansMethod m : {ttss::KMeansMethod::OMP_LOCAL_DET,
-                                         ttss::KMeansMethod::OMP_CRITICAL,
-                                         ttss::KMeansMethod::OMP_ATOMIC}) {
-                cfg.method = m;
-                cfg.sched = ttss::OmpSched::STATIC;
-                for (int t : cmp_threads) {
-                    cfg.num_threads = t;
-                    run_kmeans_case("method_schedule", ds, data_gen_ms, cfg, {},
-                                    &seq_out.run_results, seq_out.compute_median_ms,
-                                    runs, runs_csv, summary_csv);
-                }
-            }
-
-            // 2b. So sanh schedule dynamic & guided (voi omp_local_det)
-            cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
-            for (ttss::OmpSched sc : {ttss::OmpSched::DYNAMIC, ttss::OmpSched::GUIDED}) {
-                cfg.sched = sc;
-                for (int t : cmp_threads) {
-                    cfg.num_threads = t;
-                    run_kmeans_case("method_schedule", ds, data_gen_ms, cfg, {},
-                                    &seq_out.run_results, seq_out.compute_median_ms,
-                                    runs, runs_csv, summary_csv);
-                }
-            }
-        }
-
-        // ====================================================================
-        // Thi nghiem 3: Khao sat so chieu D
+        // Thi nghiem 2: Khao sat so chieu D
         // ====================================================================
         const std::vector<size_t> dims =
             quick_mode ? std::vector<size_t>{2, 8} : std::vector<size_t>{2, 8, 32};
@@ -443,7 +373,6 @@ int main(int argc, char** argv) {
             cfg.k = dim_k;
             cfg.max_iters = max_iters;
             cfg.seed = seed;
-            cfg.chunk = chunk;
             cfg.init = ttss::InitMethod::KMEANS_PP;
             cfg.method = ttss::KMeansMethod::SEQ;
             cfg.num_threads = 1;
@@ -451,7 +380,7 @@ int main(int argc, char** argv) {
             const BenchSummaryOut seq_out = run_kmeans_case(
                 "dim_d", ds, data_gen_ms, cfg, {}, nullptr, 0.0, runs, runs_csv, summary_csv);
 
-            cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
+            cfg.method = ttss::KMeansMethod::OMP;
             for (int t : dim_threads) {
                 cfg.num_threads = t;
                 run_kmeans_case("dim_d", ds, data_gen_ms, cfg, {}, &seq_out.run_results,
@@ -460,7 +389,7 @@ int main(int argc, char** argv) {
         }
 
         // ====================================================================
-        // Thi nghiem 4: Khao sat so cum K
+        // Thi nghiem 3: Khao sat so cum K
         // ====================================================================
         const std::vector<int> ks =
             quick_mode ? std::vector<int>{4, 8} : std::vector<int>{8, 16, 64};
@@ -479,7 +408,6 @@ int main(int argc, char** argv) {
             cfg.k = k;
             cfg.max_iters = max_iters;
             cfg.seed = seed;
-            cfg.chunk = chunk;
             cfg.init = ttss::InitMethod::KMEANS_PP;
             cfg.method = ttss::KMeansMethod::SEQ;
             cfg.num_threads = 1;
@@ -487,7 +415,7 @@ int main(int argc, char** argv) {
             const BenchSummaryOut seq_out = run_kmeans_case(
                 "clusters_k", ds, data_gen_ms, cfg, {}, nullptr, 0.0, runs, runs_csv, summary_csv);
 
-            cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
+            cfg.method = ttss::KMeansMethod::OMP;
             for (int t : k_threads) {
                 cfg.num_threads = t;
                 run_kmeans_case("clusters_k", ds, data_gen_ms, cfg, {}, &seq_out.run_results,
@@ -496,7 +424,7 @@ int main(int argc, char** argv) {
         }
 
         // ====================================================================
-        // Thi nghiem 5: Khao sat cach khoi tao (Random vs K-Means++) & Hoi tu
+        // Thi nghiem 4: Khao sat cach khoi tao (Random vs K-Means++) & Hoi tu
         // ====================================================================
         {
             const size_t init_n = quick_mode ? 50000 : 500000;
@@ -524,7 +452,6 @@ int main(int argc, char** argv) {
                 cfg.k = init_k;
                 cfg.max_iters = max_iters;
                 cfg.seed = seed;
-                cfg.chunk = chunk;
                 cfg.init = init_m;
                 cfg.method = ttss::KMeansMethod::SEQ;
                 cfg.num_threads = 1;
@@ -533,7 +460,7 @@ int main(int argc, char** argv) {
                     "init_quality", ds, data_gen_ms, cfg, init_seeds, nullptr, 0.0,
                     runs, runs_csv, summary_csv);
 
-                cfg.method = ttss::KMeansMethod::OMP_LOCAL_DET;
+                cfg.method = ttss::KMeansMethod::OMP;
                 cfg.num_threads = par_threads;
                 run_kmeans_case("init_quality", ds, data_gen_ms, cfg, init_seeds,
                                 &seq_out.run_results, seq_out.compute_median_ms,
