@@ -172,7 +172,7 @@ int main(int argc, char** argv) {
                        : std::vector<std::size_t>{1000000, 10000000, 50000000, 100000000};
         const std::vector<int> scaling_threads =
             quick_mode ? std::vector<int>{1, 2, 4, 8}
-                       : std::vector<int>{1, 2, 4, 8, 12, 16};
+                       : std::vector<int>{1, 2, 4, 8, 12, 16, 24, 32};
 
         for (std::size_t n : scaling_sizes) {
             std::vector<double> a, b;
@@ -200,7 +200,7 @@ int main(int argc, char** argv) {
         const std::size_t cmp_n = quick_mode ? 2000000 : 50000000;
         const std::vector<int> cmp_threads =
             quick_mode ? std::vector<int>{1, 4}
-                       : std::vector<int>{1, 4, 8, 16};
+                       : std::vector<int>{1, 4, 8, 16, 32};
 
         std::vector<double> a, b;
         ttss::Timer init_timer;

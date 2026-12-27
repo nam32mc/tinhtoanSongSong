@@ -1,0 +1,296 @@
+% Chương 2: Bài riêng A2 (Chủ đề 6) — Phân cụm K-Means song song
+
+\chapter{Bài riêng A2 (Chủ đề 6): Thuật toán phân cụm K-Means song song}
+\label{ch:kmeans}
+
+\section{Phát biểu bài toán và thuật toán tuần tự}
+\label{sec:kmeans_problem}
+
+Cho tập dữ liệu gồm $N$ điểm trong không gian $D$ chiều $X = \{\mathbf{x}_0, \mathbf{x}_1, \dots, \mathbf{x}_{N-1}\} \subset \mathbb{R}^D$ và số cụm $K$ ($1 \le K \le N$). Thuật toán phân cụm \textbf{K-Means} (thuật toán Lloyd~\cite{lloyd1982least, macqueen1967methods}) tìm tập $K$ tâm cụm $C = \{\mathbf{c}_0, \mathbf{c}_1, \dots, \mathbf{c}_{K-1}\}$ và phép gán nhãn $y_i \in \{0, \dots, K-1\}$ sao cho cực tiểu hóa tổng bình phương khoảng cách nội cụm (\textbf{Inertia / WCSS / SSE}):
+\begin{equation}
+  J = \sum_{c=0}^{K-1} \sum_{y_i = c} \|\mathbf{x}_i - \mathbf{c}_c\|_2^2
+    = \sum_{i=0}^{N-1} \sum_{j=0}^{D-1} \bigl(x_{i,j} - c_{y_i, j}\bigr)^2.
+  \label{eq:kmeans_sse}
+\end{equation}
+
+Về mặt cài đặt, toàn bộ $N$ điểm dữ liệu và $K$ tâm cụm được lưu trên \textbf{mảng phẳng liên tiếp} (\texttt{std::vector<double>} kích thước $N \cdot D$ và $K \cdot D$, truy cập phần tử $(i, j)$ qua chỉ số \texttt{i * d + j}) thay vì mảng hai chiều lồng nhau, giúp tăng tính cục bộ bộ nhớ đệm (\textit{cache locality}). Khi tìm tâm gần nhất, chương trình so sánh trực tiếp \textbf{khoảng cách Euclid bình phương} để tránh phép khai căn \texttt{std::sqrt} tốn kém mà không làm thay đổi thứ tự so sánh.
+
+Thuật toán tuần tự gồm ba giai đoạn chính:
+\begin{enumerate}
+  \item \textbf{Khởi tạo $K$ tâm cụm ban đầu:} Hỗ trợ hai phương pháp là chọn ngẫu nhiên $K$ điểm phân biệt (\textbf{Random / Forgy}) và chọn tâm phân tán theo xác suất tỷ lệ bình phương khoảng cách ngắn nhất $D(\mathbf{x}_i)^2$ (\textbf{K-Means++}~\cite{arthur2007kmeanspp}).
+  \item \textbf{Vòng lặp Lloyd (tối đa \texttt{max\_iters} vòng):}
+  \begin{itemize}
+    \item \textit{Pha Gán cụm (Assignment):} Với mỗi điểm $\mathbf{x}_i$, tính khoảng cách bình phương tới $K$ tâm và gán $y_i = \arg\min_{c} \|\mathbf{x}_i - \mathbf{c}_c\|_2^2$. Độ phức tạp mỗi vòng là $O(N \cdot K \cdot D)$.
+    \item \textit{Pha Cập nhật tâm (Update):} Tính tọa độ tâm mới $\mathbf{c}_c^{\text{new}}$ bằng trung bình cộng các điểm thuộc cụm $c$. Nếu một cụm bị rỗng (\texttt{counts[c] == 0}), chương trình chọn điểm có khoảng cách bình phương tới tâm hiện tại lớn nhất làm tâm mới để tránh lỗi chia cho $0$ (\texttt{NaN}).
+    \item \textit{Điều kiện dừng:} Nếu độ dịch chuyển lớn nhất $\max_c \|\mathbf{c}_c^{\text{new}} - \mathbf{c}_c^{\text{old}}\|_2^2 \le \text{tol}^2$, thuật toán hội tụ và dừng sớm.
+  \end{itemize}
+  \item \textbf{Tính lại Inertia cuối cùng:} Đánh giá giá trị hàm mục tiêu $J$ theo bộ tâm mới nhất sau khi vòng lặp kết thúc.
+\end{enumerate}
+
+\section{Thiết kế song song hóa bằng OpenMP theo quy trình PCAM}
+\label{sec:kmeans_pcam}
+
+Khác với Bài A1 bị giới hạn bởi băng thông bộ nhớ, K-Means có khối lượng tính toán ở Pha Gán cụm đạt $O(N \cdot K \cdot D)$ trên mỗi vòng lặp trong khi dữ liệu đọc vào chỉ là $O(N \cdot D)$ (tâm cụm kích thước $K \cdot D$ rất nhỏ, nằm gọn trong L1/L2 Cache). Nhờ mật độ tính toán cao, K-Means rất phù hợp để song song hóa trên kiến trúc đa nhân bằng OpenMP~\cite{openmp2021spec, foster1995designing}.
+
+\subsection{Bước 1: Phân rã dữ liệu (Partitioning)}
+Do $N \gg K, D$, nhóm áp dụng chiến lược \textbf{phân rã miền dữ liệu theo chỉ số điểm $i \in \{0, \dots, N-1\}$} ở tất cả các pha có chi phí $O(N)$ trở lên:
+\begin{itemize}
+  \item \textbf{Khởi tạo K-Means++:} Ở bước chọn tâm thứ $c$ ($c = 1 \dots K-1$), việc cập nhật khoảng cách bình phương nhỏ nhất $D(\mathbf{x}_i)^2$ từ từng điểm tới tâm vừa chọn hoàn toàn độc lập giữa các điểm $i$, nên được phân rã cho các luồng OpenMP.
+  \item \textbf{Pha Gán cụm (Assignment):} $N$ điểm dữ liệu được xử lý độc lập hoàn toàn; mỗi điểm chỉ đọc chung mảng tâm \texttt{centroids} (chỉ đọc) và ghi vào vị trí riêng \texttt{labels[i]}, \texttt{point\_dist\_sq[i]}. Đây là phần chiếm 85--90\% thời gian chạy và song song hóa tự nhiên nhất.
+  \item \textbf{Pha Cập nhật tâm (Update):} Quá trình duyệt $N$ điểm để cộng dồn tọa độ và đếm số điểm từng cụm được phân rã theo $i$, sau đó mới chia trung bình trên $K$ cụm ($O(K \cdot D)$, rất nhỏ).
+\end{itemize}
+
+\subsection{Bước 2: Giao tiếp và xử lý tranh chấp dữ liệu (Communication)}
+Bảng~\ref{tab:kmeans_comm} tổng hợp dữ liệu dùng chung, nguy cơ xung đột (\textit{race condition}) và cơ chế đồng bộ OpenMP được cài đặt trong \texttt{src/kmeans/kmeans\_omp.cpp}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Phân tích giao tiếp và cơ chế đồng bộ OpenMP trong K-Means}
+  \label{tab:kmeans_comm}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llll}
+    \toprule
+    Pha xử lý & Dữ liệu đọc chung & Nguy cơ Race Condition & Cơ chế đồng bộ OpenMP \\
+    \midrule
+    Khởi tạo K-Means++ & \texttt{data}, \texttt{last\_center} & Cộng dồn \texttt{sum\_dist\_sq} & \texttt{parallel for reduction(+:sum\_dist\_sq)} \\
+    Pha 1: Gán cụm & \texttt{data}, \texttt{centroids} & Cộng dồn \texttt{inertia} & \texttt{parallel for reduction(+:inertia)} \\
+    Pha 2: Cập nhật tâm & \texttt{data}, \texttt{labels} & Ghi đồng thời \texttt{new\_centroids}, \texttt{counts} & Tích lũy cục bộ + \texttt{\#pragma omp critical} \\
+    Tính Inertia cuối & \texttt{data}, \texttt{centroids}, \texttt{labels} & Cộng dồn \texttt{final\_inertia} & \texttt{parallel for reduction(+:final\_inertia)} \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+Điểm cốt lõi của việc song song hóa K-Means nằm ở hai bước trong vòng lặp chính:
+
+\paragraph{1. Song song hóa Pha Gán cụm (Assignment):}
+Mỗi luồng xử lý một tập con các điểm $i$ riêng biệt. Vì biến tổng \texttt{inertia} được mọi luồng cùng cộng dồn, ta sử dụng mệnh đề \texttt{reduction(+:inertia)} để OpenMP tự tạo bản sao cục bộ cho từng luồng và gộp lại ở cuối vòng lặp:
+
+\begin{lstlisting}[language=C++, caption={Song song hóa Pha Gán cụm trong \texttt{src/kmeans/kmeans\_omp.cpp}}]
+#pragma omp parallel for num_threads(threads) reduction(+:inertia)
+for (int i = 0; i < n; i++) {
+    int best_cluster = 0;
+    double best_dist = squared_distance(&ds.data[i * d], &res.centroids[0], d);
+    for (int c = 1; c < k; c++) {
+        double dist = squared_distance(&ds.data[i * d], &res.centroids[c * d], d);
+        if (dist < best_dist) {
+            best_dist = dist;
+            best_cluster = c;
+        }
+    }
+    res.labels[i] = best_cluster;
+    point_dist_sq[i] = best_dist;
+    inertia += best_dist;
+}
+\end{lstlisting}
+
+\paragraph{2. Xử lý Race Condition ở Pha Cập nhật tâm (Local Accumulation + Critical Merge):}
+Ở Pha 2, nhiều điểm thuộc cùng một cụm $c$ có thể được các luồng khác nhau xử lý cùng lúc. Nếu các luồng cộng thẳng vào mảng toàn cục \texttt{new\_centroids[c * d + j]} và \texttt{counts[c]} sẽ xảy ra \textit{race condition} làm mất dữ liệu; ngược lại, nếu đặt \texttt{\#pragma omp critical} hoặc \texttt{atomic} ngay bên trong vòng lặp $N$ điểm thì các luồng phải chờ khóa $O(N \cdot D)$ lần, làm tốc độ tụt thảm hại.
+
+Để giải quyết gọn và hiệu quả, chương trình dùng chiến lược \textbf{tích lũy cục bộ kết hợp gộp vùng găng}:
+\begin{itemize}
+  \item Trong vùng \texttt{\#pragma omp parallel}, mỗi luồng tự cấp phát mảng riêng \texttt{local\_sums(k * d)} và \texttt{local\_counts(k)}.
+  \item Mỗi luồng duyệt phần điểm của mình bằng \texttt{\#pragma omp for} và cộng dồn hoàn toàn độc lập trên mảng cục bộ (không cần khóa).
+  \item Khi duyệt xong toàn bộ phần điểm, mỗi luồng chỉ vào \texttt{\#pragma omp critical} \textbf{đúng một lần} để cộng mảng cục bộ vào mảng chung. Số lần tranh chấp khóa giảm từ $N \cdot D$ lần xuống chỉ còn đúng $T$ lần (với $T \le 16$ và kích thước gộp $K \cdot D$ rất nhỏ).
+\end{itemize}
+
+\begin{lstlisting}[language=C++, caption={Tích lũy cục bộ và gộp trong \texttt{critical} ở Pha Cập nhật tâm}]
+#pragma omp parallel num_threads(threads)
+{
+    std::vector<double> local_sums(k * d, 0.0);
+    std::vector<int> local_counts(k, 0);
+
+    #pragma omp for
+    for (int i = 0; i < n; i++) {
+        int c = res.labels[i];
+        local_counts[c]++;
+        for (int j = 0; j < d; j++) {
+            local_sums[c * d + j] += ds.data[i * d + j];
+        }
+    }
+
+    #pragma omp critical
+    {
+        for (int c = 0; c < k; c++) counts[c] += local_counts[c];
+        for (int x = 0; x < k * d; x++) new_centroids[x] += local_sums[x];
+    }
+}
+\end{lstlisting}
+
+\subsection{Bước 3 \& Bước 4: Gộp tác vụ (Agglomeration) và Ánh xạ phần cứng (Mapping)}
+\begin{itemize}
+  \item \textbf{Gộp tác vụ:} Với cơ chế chia vòng lặp mặc định của OpenMP (\texttt{static}), $N$ điểm được gom thành $T$ khối liên tiếp kích thước $\approx N / T$. Cách chia này tận dụng tốt bộ nhớ đệm khi quét tuyến tính mảng phẳng \texttt{ds.data} và có chi phí điều phối luồng thấp nhất.
+  \item \textbf{Ánh xạ phần cứng \& Mở rộng vượt ngưỡng luồng:} Thực nghiệm được tiến hành trên CPU Intel Core i5-12500H (12 nhân vật lý gồm 4~P-cores hỗ trợ Hyper-Threading + 8~E-cores, tổng 16 luồng logic, 32~GB RAM, \texttt{g++ 13.2.0 -std=c++17 -O3 -fopenmp}) với số luồng mở rộng vượt ngưỡng phần cứng $T \in \{1, 2, 4, 8, 12, 16, 24, 32\}$. Qua đó có thể quan sát trọn vẹn ba vùng hành vi: tăng tốc gần tuyến tính trên P-cores ($T \le 4$), tiệm cận \textbf{điểm bão hòa hiệu năng (\textit{Saturation Point})} khi khai thác đủ E-cores và Hyper-Threading ($T = 8..16$), và vùng \textbf{quá tải luồng (\textit{Thread Oversubscription}, $T = 24, 32$)} nơi chi phí chuyển ngữ cảnh và đồng bộ làm suy giảm hiệu năng.
+\end{itemize}
+
+\section{Kiểm chứng tính đúng đắn}
+\label{sec:kmeans_verify}
+
+Toàn bộ thuật toán được kiểm thử tự động qua \texttt{tests/test\_kmeans.cpp} (chạy bằng \texttt{scripts/run\_tests.bat}) trên 5 nhóm kịch bản:
+\begin{enumerate}
+  \item \textbf{Đáp án giải tích 2D (\texttt{data/sample\_kmeans\_2d.csv}):} 12 điểm chia đều quanh 3 tâm $(0,0)$, $(10,0)$, $(0,10)$ có $\text{SSE} = 12{,}0$; cả bản tuần tự và OpenMP ($T \in \{1, 4, 8\}$) đều hội tụ về đúng 3 tâm, sai số SSE $< 10^{-9}$ và 0 điểm lệch nhãn.
+  \item \textbf{Tính đơn điệu của hàm mục tiêu:} Kiểm tra giá trị Inertia không tăng qua từng bước lặp liên tiếp ở cả \texttt{seq} và \texttt{omp}.
+  \item \textbf{Đối chiếu song song với tuần tự ở nhiều chiều và số luồng:} Chạy trên dữ liệu 2D và 8D ($N=5000, K=8$) với cả \texttt{Random} và \texttt{K-Means++}, trên $T \in \{1, 2, 4, 8, 16\}$ — tất cả đạt \textbf{0 mismatches} và sai số tương đối Inertia $< 10^{-9}$.
+  \item \textbf{Các trường hợp biên:} Tập dữ liệu gồm 120 điểm trùng nhau (ép phát sinh cụm rỗng, xác nhận không xuất hiện \texttt{NaN}/\texttt{Inf} và $\text{SSE} = 0$), trường hợp $K = 1$ (tâm trùng trung bình mẫu), $K = N$ ($\text{SSE} = 0$), và kiểm tra ném ngoại lệ khi đầu vào không hợp lệ.
+  \item \textbf{Chất lượng khởi tạo:} Qua 10 seed độc lập trên dữ liệu 12 cụm tách biệt, trung bình Inertia của \texttt{K-Means++} luôn nhỏ hơn hoặc bằng \texttt{Random}.
+\end{enumerate}
+
+Kết quả chạy kiểm thử đạt \textbf{100\% PASS}. Trong toàn bộ 67 cấu hình benchmark quy mô lớn dưới đây (kể cả vùng quá tải 24 và 32 luồng), số điểm lệch nhãn giữa \texttt{omp} và \texttt{seq} luôn bằng \textbf{0} (\texttt{mismatches\_vs\_seq = 0}, \texttt{inertia\_rel\_diff = 0}).
+
+\section{Kết quả thực nghiệm và phân tích hiệu năng}
+\label{sec:kmeans_results}
+
+Mỗi cấu hình được chạy 1 lần warm-up (không tính giờ) và lặp đo 5 lần độc lập (\texttt{max\_iters = 50}, \texttt{seed = 42}), báo cáo thời gian tính toán thuần \texttt{compute\_ms} (tách riêng với thời gian sinh dữ liệu \texttt{io\_ms}) theo Median, Min--Max, IQR và độ lệch chuẩn Std.
+
+\subsection{Khả năng mở rộng, Điểm bão hòa và Quá tải luồng theo $N$ và $T$}
+Bảng~\ref{tab:kmeans_scaling_n} cùng Hình~\ref{fig:kmeans_scaling_time} và Hình~\ref{fig:kmeans_scaling_speedup} trình bày kết quả khảo sát trên 3 quy mô $N \in \{100\text{k}, 500\text{k}, 2\text{M}\}$ với $D = 8$, $K = 16$, khởi tạo \texttt{K-Means++}, mở rộng tới $T = 32$ luồng (gấp $2\times$ số luồng phần cứng).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Kết quả mở rộng K-Means theo số điểm $N$ và số luồng $T \in \{1 \dots 32\}$ ($D = 8$, $K = 16$, \texttt{K-Means++}, 5 lần chạy)}
+  \label{tab:kmeans_scaling_n}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{rlrrrrrrrr}
+    \toprule
+    $N$ & Phiên bản & Luồng & Median (ms) & Min--Max (ms) & IQR (ms) & Std (ms) & Speedup & Eff. (\%) & Mismatch \\
+    \midrule
+    100k & \texttt{seq} & 1 & 157.62 & 152.26--192.44 & 2.63 & 16.32 & 1.00$\times$ & 100.0 & 0 \\
+    100k & \texttt{omp} & 1 & 172.17 & 165.43--225.18 & 9.20 & 24.48 & 0.92$\times$ & 91.6 & 0 \\
+    100k & \texttt{omp} & 2 & 97.99 & 93.14--119.71 & 9.42 & 10.59 & 1.61$\times$ & 80.4 & 0 \\
+    100k & \texttt{omp} & 4 & 99.26 & 75.04--103.01 & 14.11 & 11.84 & 1.59$\times$ & 39.7 & 0 \\
+    100k & \texttt{omp} & 8 & 69.14 & 68.52--73.54 & 1.90 & 2.07 & 2.28$\times$ & 28.5 & 0 \\
+    100k & \texttt{omp} & 12 & \textbf{56.86} & 54.23--63.55 & 5.79 & 3.97 & \textbf{2.77$\times$} & 23.1 & 0 \\
+    100k & \texttt{omp} & 16 & 65.86 & 64.75--66.09 & 0.57 & 0.55 & 2.39$\times$ & 15.0 & 0 \\
+    100k & \texttt{omp} & 24 & 66.23 & 63.52--72.87 & 5.61 & 3.99 & 2.38$\times$ & 9.9 & 0 \\
+    100k & \texttt{omp} & 32 & 70.36 & 68.69--72.63 & 3.07 & 1.79 & 2.24$\times$ & 7.0 & 0 \\
+    \midrule
+    500k & \texttt{seq} & 1 & 2639.86 & 2612.61--2661.41 & 34.90 & 21.60 & 1.00$\times$ & 100.0 & 0 \\
+    500k & \texttt{omp} & 1 & 2721.13 & 2693.49--2755.42 & 36.88 & 26.03 & 0.97$\times$ & 97.0 & 0 \\
+    500k & \texttt{omp} & 2 & 1406.38 & 1399.66--1434.91 & 8.84 & 13.75 & 1.88$\times$ & 93.9 & 0 \\
+    500k & \texttt{omp} & 4 & 755.54 & 742.73--804.42 & 26.73 & 24.89 & 3.49$\times$ & 87.4 & 0 \\
+    500k & \texttt{omp} & 8 & 430.64 & 416.50--444.67 & 18.73 & 12.04 & 6.13$\times$ & 76.6 & 0 \\
+    500k & \texttt{omp} & 12 & 389.26 & 338.48--404.27 & 41.10 & 28.45 & 6.78$\times$ & 56.5 & 0 \\
+    500k & \texttt{omp} & 16 & \textbf{345.18} & 338.74--354.04 & 13.19 & 7.16 & \textbf{7.65$\times$} & 47.8 & 0 \\
+    500k & \texttt{omp} & 24 & 377.82 & 336.82--383.09 & 20.14 & 19.30 & 6.99$\times$ & 29.1 & 0 \\
+    500k & \texttt{omp} & 32 & 355.61 & 341.66--381.36 & 20.46 & 16.05 & 7.42$\times$ & 23.2 & 0 \\
+    \midrule
+    2M & \texttt{seq} & 1 & 10315.84 & 10274.78--10373.79 & 38.27 & 39.70 & 1.00$\times$ & 100.0 & 0 \\
+    2M & \texttt{omp} & 1 & 10862.84 & 10812.96--11080.17 & 108.01 & 108.16 & 0.95$\times$ & 95.0 & 0 \\
+    2M & \texttt{omp} & 2 & 5582.96 & 5526.29--5624.47 & 41.31 & 37.80 & 1.85$\times$ & 92.4 & 0 \\
+    2M & \texttt{omp} & 4 & 2882.17 & 2872.85--2903.14 & 9.80 & 11.50 & 3.58$\times$ & 89.5 & 0 \\
+    2M & \texttt{omp} & 8 & 1626.81 & 1611.71--1645.78 & 28.13 & 15.71 & 6.34$\times$ & 79.3 & 0 \\
+    2M & \texttt{omp} & 12 & 1439.32 & 1325.87--1471.75 & 92.53 & 63.30 & 7.17$\times$ & 59.7 & 0 \\
+    2M & \texttt{omp} & 16 & \textbf{1306.53} & 1291.99--1435.07 & 89.43 & 64.12 & \textbf{7.90$\times$} & 49.4 & 0 \\
+    2M & \texttt{omp} & 24 & 1349.80 & 1306.15--1621.43 & 218.58 & 143.86 & 7.64$\times$ & 31.8 & 0 \\
+    2M & \texttt{omp} & 32 & 1434.53 & 1321.61--1534.69 & 105.78 & 85.40 & 7.19$\times$ & 22.5 & 0 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_scaling_n_time.png}
+  \caption{Thời gian tính toán của K-Means (Median, IQR và Min--Max) theo số điểm $N \in \{100\text{k}, 500\text{k}, 2\text{M}\}$ và số luồng OpenMP ($1 \dots 32$), có đánh dấu ngưỡng phần cứng 16T.}
+  \label{fig:kmeans_scaling_time}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_scaling_n_speedup_efficiency.png}
+  \caption{Hệ số tăng tốc (Speedup) và hiệu suất song song (Efficiency) của K-Means theo quy mô $N$ ($D = 8$, $K = 16$), thể hiện rõ điểm bão hòa tại 12--16T và vùng suy giảm do quá tải luồng ($T > 16$).}
+  \label{fig:kmeans_scaling_speedup}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Điểm bão hòa hiệu năng (\textit{Saturation Point}) khớp với ngưỡng phần cứng:} Với quy mô nhỏ $N = 100\text{k}$ (hội tụ sau 30 vòng), điểm tối ưu xuất hiện sớm ở \textbf{12 luồng} ($56{,}86$~ms, Speedup \textbf{2{,}77$\times$}) vì khối lượng tính toán mỗi vòng nhỏ. Với quy mô lớn $N = 500\text{k}$ và $N = 2\text{M}$ (50 vòng lặp), Speedup tăng đều từ $T = 1 \to 4$ (hiệu suất gần tuyến tính $87$--$94\%$ trên 4 P-cores) và \textbf{đạt đỉnh ngay tại ngưỡng 16 luồng logic của CPU}: \textbf{7{,}65$\times$} ở $N = 500\text{k}$ ($345{,}18$~ms) và \textbf{7{,}90$\times$} ở $N = 2\text{M}$ (rút thời gian từ $10{,}32$~giây xuống chỉ còn $1{,}31$~giây).
+  \item \textbf{Hiện tượng quá tải luồng (\textit{Thread Oversubscription}) khi $T > 16$:} Khi tiếp tục tăng số luồng vượt ngưỡng phần cứng lên $T = 24$ và $T = 32$, hiệu năng \textbf{suy giảm rõ rệt trên cả ba quy mô}:
+  \begin{itemize}
+    \item Tại $N = 2\text{M}$: Speedup tụt liên tiếp từ $7{,}90\times$ (16T) $\to 7{,}64\times$ (24T, IQR tăng vọt từ $89{,}4$~ms lên $218{,}6$~ms do bất ổn định chuyển ngữ cảnh) $\to 7{,}19\times$ (32T), còn Efficiency rơi mạnh từ $49{,}4\%$ xuống chỉ còn $22{,}5\%$.
+    \item Tại $N = 100\text{k}$: Speedup giảm dần $2{,}77\times$ (12T) $\to 2{,}39\times$ (16T) $\to 2{,}38\times$ (24T) $\to 2{,}24\times$ (32T), trong đó thời gian Pha Cập nhật tâm (\texttt{update\_ms}) tăng hơn gấp đôi ($13{,}92 \to 28{,}28$~ms) vì 32 luồng phải cấp phát 32 mảng cục bộ và xếp hàng vào vùng găng \texttt{critical} 32 lần ở mỗi vòng lặp.
+  \end{itemize}
+  \item \textbf{Phân rã thời gian từng pha (Hình~\ref{fig:kmeans_phase}):} Ở $N = 2\text{M}$ bản tuần tự, Pha Gán cụm chiếm \textbf{88{,}6\%} tổng thời gian tính toán ($9136{,}03 / 10315{,}84$~ms), Pha Cập nhật tâm chiếm $7{,}7\%$ ($790{,}30$~ms) và khởi tạo K-Means++ chiếm $3{,}5\%$ ($359{,}58$~ms). Tại điểm tối ưu $T = 16$, Pha Gán cụm tăng tốc rất mạnh (\textbf{9{,}65$\times$}, còn $947{,}07$~ms), trong khi Pha Cập nhật tâm đạt $3{,}00\times$ ($263{,}37$~ms) và K-Means++ đạt $3{,}49\times$ ($102{,}90$~ms). Sang $T = 32$, cả ba pha đều chậm ngược trở lại (\texttt{assign}: $1034{,}64$~ms, \texttt{update}: $293{,}02$~ms, \texttt{init}: $114{,}11$~ms) do overhead quản lý 32 luồng trên 16 luồng phần cứng.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_phase_breakdown.png}
+  \caption{Phân rã thời gian 3 pha (Khởi tạo K-Means++, Gán cụm, Cập nhật tâm) của K-Means tại $N = 500\text{k}$ và $N = 2\text{M}$ ($1 \dots 32$ luồng).}
+  \label{fig:kmeans_phase}
+\end{figure}
+
+\subsection{Ảnh hưởng của số chiều $D$ và số cụm $K$}
+Bảng~\ref{tab:kmeans_d_k}, Hình~\ref{fig:kmeans_dim_d} và Hình~\ref{fig:kmeans_clusters_k} cho thấy mối quan hệ giữa cường độ tính toán $O(N \cdot K \cdot D)$, điểm bão hòa và hành vi ở vùng quá tải ($N = 500\text{k}$, 50 vòng lặp, $T \in \{1, 4, 8, 16, 32\}$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ảnh hưởng của số chiều $D$ và số cụm $K$ tới hiệu năng và điểm bão hòa K-Means ($N = 500\text{k}$, \texttt{K-Means++}, 5 lần chạy)}
+  \label{tab:kmeans_d_k}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llrrrrrrrr}
+    \toprule
+    Thí nghiệm & Cấu hình & \texttt{seq} (ms) & 4T (ms) & 8T (ms) & 16T (ms) & 32T (ms) & Sp. 8T & Sp. 16T & Sp. 32T \\
+    \midrule
+    Số chiều $D$ & $D = 2,\; K = 16$ & 1101.85 & 317.07 & 191.21 & \textbf{187.21} & 193.87 & 5.76$\times$ & \textbf{5.89$\times$} & 5.68$\times$ \\
+    ($N = 500\text{k}$) & $D = 8,\; K = 16$ & 2586.86 & 752.91 & 482.16 & 401.70 & \textbf{376.55} & 5.37$\times$ & 6.44$\times$ & \textbf{6.87$\times$} \\
+    & $D = 32,\; K = 16$ & 8472.34 & 2255.40 & 1253.10 & \textbf{1058.65} & 1159.70 & 6.76$\times$ & \textbf{8.00$\times$} & 7.31$\times$ \\
+    \midrule
+    Số cụm $K$ & $K = 8,\; D = 8$ & 1418.38 & 444.86 & 305.57 & 259.20 & \textbf{254.81} & 4.64$\times$ & 5.47$\times$ & \textbf{5.57$\times$} \\
+    ($N = 500\text{k}$) & $K = 16,\; D = 8$ & 2687.71 & 740.38 & 417.82 & 373.31 & \textbf{365.57} & 6.43$\times$ & 7.20$\times$ & \textbf{7.35$\times$} \\
+    & $K = 64,\; D = 8$ & 9591.63 & 2641.05 & 1408.00 & 1009.56 & \textbf{926.85} & 6.81$\times$ & 9.50$\times$ & \textbf{10.35$\times$} \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_scaling_dim_d.png}
+  \caption{Thời gian tính toán và Speedup của K-Means khi tăng số chiều $D \in \{2, 8, 32\}$ ($N = 500\text{k}$, $K = 16$, $T \in \{1 \dots 32\}$).}
+  \label{fig:kmeans_dim_d}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_scaling_clusters_k.png}
+  \caption{Thời gian tính toán và Speedup của K-Means khi tăng số cụm $K \in \{8, 16, 64\}$ ($N = 500\text{k}$, $D = 8$, $T \in \{1 \dots 32\}$).}
+  \label{fig:kmeans_clusters_k}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Tăng số chiều $D$ ($2 \to 8 \to 32$):} Tại ngưỡng phần cứng $T = 16$, Speedup tăng đều từ $5{,}89\times \to 6{,}44\times \to \mathbf{8{,}00\times}$ (hiệu suất đạt 50,0\% ở $D=32$). Khi vượt sang vùng quá tải $T = 32$, cả $D = 2$ ($5{,}89\times \to 5{,}68\times$) và đặc biệt $D = 32$ ($8{,}00\times \to 7{,}31\times$, thời gian tăng thêm hơn $100$~ms) đều tụt giảm rõ rệt do kích thước mảng cục bộ \texttt{local\_sums} tỷ lệ với $K \cdot D$ làm tăng áp lực cache và tranh chấp bộ nhớ khi có 32 luồng.
+  \item \textbf{Tăng số cụm $K$ ($8 \to 16 \to 64$):} Với $K = 8$ và $K = 16$, đường Speedup hầu như đã phẳng (bão hòa) từ $T = 16$ sang $T = 32$ ($5{,}47\times \to 5{,}57\times$ và $7{,}20\times \to 7{,}35\times$, Efficiency giảm một nửa từ $45{,}0\%$ xuống $23{,}0\%$). Riêng tại $K = 64$ (tải tính toán rất nặng $O(N \cdot K \cdot D)$), Speedup tăng từ \textbf{9{,}50$\times$} ở 16T lên \textbf{10{,}35$\times$} ở 32T ($9591{,}63 \to 926{,}85$~ms, riêng Pha Gán cụm đạt $12{,}29\times$). Nguyên nhân đặc thù trên CPU lai 4~P-cores + 8~E-cores là khi dùng chia khối tĩnh mặc định, tách dữ liệu thành 32 mảnh nhỏ giúp hệ điều hành luân chuyển nhiều mảnh hơn qua các P-core nhanh thay vì để một mảnh lớn bị giữ lâu trên E-core chậm — tuy nhiên pha \texttt{update} vẫn tăng từ $77{,}21$~ms lên $94{,}56$~ms và Efficiency vẫn giảm mạnh từ $59{,}4\%$ xuống $32{,}3\%$.
+\end{itemize}
+
+\subsection{So sánh chất lượng khởi tạo: Random và K-Means++}
+Thí nghiệm thứ tư đánh giá chất lượng hội tụ qua 5 seed khác nhau ($\{42, 101, 202, 303, 404\}$) trên tập dữ liệu 16 cụm tách biệt ($N = 500\text{k}, D = 8, K = 16$). Kết quả ở Bảng~\ref{tab:kmeans_init} và Hình~\ref{fig:kmeans_init} cho thấy:
+\begin{itemize}
+  \item \textbf{Chất lượng phân cụm vượt trội:} \texttt{K-Means++} giảm median Inertia/SSE từ $87{,}66 \times 10^6$ (Random) xuống còn $34{,}38 \times 10^6$ (\textbf{tốt hơn khoảng 2{,}55 lần}), đồng thời phân bố SSE qua các seed ổn định hơn hẳn nhờ tránh chọn trùng nhiều tâm ban đầu trong cùng một cụm.
+  \item \textbf{Chi phí khởi tạo được rút ngắn nhờ song song hóa:} Ở bản tuần tự, \texttt{K-Means++} mất $84{,}85$~ms cho bước chọn tâm (so với $1{,}23$~ms của \texttt{Random}). Khi song song hóa với 8 luồng OpenMP, bước khởi tạo K-Means++ giảm xuống chỉ còn $24{,}22$~ms (tăng tốc $3{,}50\times$), giúp tổng thời gian chạy của \texttt{K-Means++} ($418{,}80$~ms, Speedup $6{,}28\times$) chỉ chênh lệch rất nhỏ so với \texttt{Random} ($395{,}42$~ms, Speedup $6{,}39\times$) trong khi giữ nguyên 0 mismatches so với bản tuần tự.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{So sánh khởi tạo \texttt{Random} và \texttt{K-Means++} qua 5 seeds ($N = 500\text{k}$, $D = 8$, $K = 16$)}
+  \label{tab:kmeans_init}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llrrrrrrr}
+    \toprule
+    Khởi tạo & Phiên bản & Luồng & \texttt{init} (ms) & \texttt{assign} (ms) & \texttt{update} (ms) & \texttt{compute} (ms) & Speedup & Median SSE ($\times 10^6$) \\
+    \midrule
+    \texttt{random} & \texttt{seq} & 1 & 1.23 & 2346.80 & 176.76 & 2527.00 & 1.00$\times$ & 87.66 \\
+    \texttt{random} & \texttt{omp} & 8 & 0.62 & 323.84 & 69.99 & 395.42 & 6.39$\times$ & 87.66 \\
+    \midrule
+    \texttt{kmeans++} & \texttt{seq} & 1 & 84.85 & 2369.39 & 176.27 & 2628.11 & 1.00$\times$ & \textbf{34.38} \\
+    \texttt{kmeans++} & \texttt{omp} & 8 & 24.22 & 322.60 & 72.00 & 418.80 & 6.28$\times$ & \textbf{34.38} \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_init_quality.png}
+  \caption{So sánh phân bố Inertia/SSE (5 seeds) và thời gian tách pha giữa \texttt{Random} và \texttt{K-Means++} ở bản tuần tự và OpenMP 8 luồng.}
+  \label{fig:kmeans_init}
+\end{figure}

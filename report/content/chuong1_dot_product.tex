@@ -51,7 +51,7 @@ Với $N \in \{10^6, 10^7, 5\times 10^7, 10^8\}$, quản lý từng tác vụ m�
 \end{itemize}
 
 \subsection{Bước 4: Ánh xạ phần cứng (Mapping)}
-Hệ thống thực nghiệm sử dụng CPU kiến trúc lai \textbf{Intel Core i5-12500H} (Alder Lake) gồm \textbf{12 nhân vật lý} (4~P-cores hỗ trợ Hyper-Threading + 8~E-cores hiệu năng thấp hơn), tổng cộng \textbf{16 luồng logic}, RAM 31{,}74~GB, hệ điều hành Windows~11 và trình biên dịch MinGW-W64 \texttt{g++ 13.2.0} với cờ chuẩn \texttt{-std=c++17 -O3 -fopenmp -Wall -Wextra}. Các mức số luồng khảo sát là $T \in \{1, 2, 4, 8, 12, 16\}$ nhằm quan sát đầy đủ các vùng chuyển tiếp từ P-core ($T \le 4$), mở rộng sang E-core ($T = 8, 12$) đến bão hòa luồng logic ($T = 16$).
+Hệ thống thực nghiệm sử dụng CPU kiến trúc lai \textbf{Intel Core i5-12500H} (Alder Lake) gồm \textbf{12 nhân vật lý} (4~P-cores hỗ trợ Hyper-Threading + 8~E-cores hiệu năng thấp hơn), tổng cộng \textbf{16 luồng logic}, RAM 31{,}74~GB, hệ điều hành Windows~11 và trình biên dịch MinGW-W64 \texttt{g++ 13.2.0} với cờ chuẩn \texttt{-std=c++17 -O3 -fopenmp -Wall -Wextra}. Các mức số luồng khảo sát được mở rộng vượt ngưỡng phần cứng: $T \in \{1, 2, 4, 8, 12, 16, 24, 32\}$ nhằm quan sát đầy đủ vùng P-core ($T \le 4$), mở rộng E-core ($T = 8, 12$), ngưỡng bão hòa phần cứng ($T = 16$) và vùng quá tải luồng (\textit{Thread Oversubscription}, $T = 24, 32$).
 
 \section{Cài đặt thuật toán và kiểm chứng tính đúng đắn}
 \label{sec:dot_impl_test}
@@ -116,44 +116,52 @@ Bảng~\ref{tab:dot_scaling} tổng hợp thời gian tính toán (median, min--
 
 \begin{table}[htbp]
   \centering
-  \caption{Kết quả thực nghiệm khả năng mở rộng của Bài A1 (\texttt{omp\_reduction}, \texttt{static}, 7 lần chạy)}
+  \caption{Kết quả thực nghiệm khả năng mở rộng của Bài A1 (\texttt{omp\_reduction}, \texttt{static}, 7 lần chạy, mở rộng tới 32 luồng)}
   \label{tab:dot_scaling}
   \resizebox{\textwidth}{!}{%
   \begin{tabular}{rlrrrrrrr}
     \toprule
     $N$ & Phương án & Luồng & Median (ms) & Min--Max (ms) & IQR (ms) & Std (ms) & Speedup & Eff. (\%) \\
     \midrule
-    1M & \texttt{seq} & 1 & 1.32 & 0.97--1.65 & 0.45 & 0.28 & 1.00$\times$ & 100.0 \\
-    1M & \texttt{omp\_reduction} & 1 & 0.91 & 0.66--1.30 & 0.18 & 0.21 & 1.45$\times$ & 145.3 \\
-    1M & \texttt{omp\_reduction} & 2 & 0.43 & 0.38--0.75 & 0.08 & 0.13 & 3.07$\times$ & 153.6 \\
-    1M & \texttt{omp\_reduction} & 4 & 0.86 & 0.42--1.06 & 0.42 & 0.27 & 1.54$\times$ & 38.4 \\
-    1M & \texttt{omp\_reduction} & 8 & 0.39 & 0.22--0.52 & 0.14 & 0.11 & 3.39$\times$ & 42.4 \\
-    1M & \texttt{omp\_reduction} & 12 & 0.40 & 0.28--0.49 & 0.08 & 0.07 & 3.32$\times$ & 27.7 \\
-    1M & \texttt{omp\_reduction} & 16 & 0.38 & 0.32--0.75 & 0.21 & 0.18 & 3.48$\times$ & 21.7 \\
+    1M & \texttt{seq} & 1 & 0.61 & 0.50--0.68 & 0.10 & 0.07 & 1.00$\times$ & 100.0 \\
+    1M & \texttt{omp\_reduction} & 1 & 0.51 & 0.49--0.54 & 0.02 & 0.02 & 1.20$\times$ & 120.2 \\
+    1M & \texttt{omp\_reduction} & 2 & 0.58 & 0.41--0.89 & 0.33 & 0.20 & 1.06$\times$ & 52.9 \\
+    1M & \texttt{omp\_reduction} & 4 & 0.35 & 0.23--0.44 & 0.09 & 0.08 & 1.76$\times$ & 44.0 \\
+    1M & \texttt{omp\_reduction} & 8 & 0.27 & 0.22--0.29 & 0.03 & 0.02 & 2.31$\times$ & 28.8 \\
+    1M & \texttt{omp\_reduction} & 12 & 0.36 & 0.25--0.69 & 0.19 & 0.16 & 1.71$\times$ & 14.3 \\
+    1M & \texttt{omp\_reduction} & 16 & 0.25 & 0.17--0.50 & 0.11 & 0.12 & 2.46$\times$ & 15.3 \\
+    1M & \texttt{omp\_reduction} & 24 & \textbf{0.20} & 0.13--0.21 & 0.02 & 0.03 & \textbf{3.11$\times$} & 13.0 \\
+    1M & \texttt{omp\_reduction} & 32 & 0.21 & 0.20--0.25 & 0.02 & 0.02 & 2.99$\times$ & 9.3 \\
     \midrule
-    10M & \texttt{seq} & 1 & 20.16 & 17.66--23.95 & 2.53 & 2.18 & 1.00$\times$ & 100.0 \\
-    10M & \texttt{omp\_reduction} & 1 & 20.45 & 17.66--22.74 & 2.87 & 1.91 & 0.99$\times$ & 98.6 \\
-    10M & \texttt{omp\_reduction} & 2 & 11.60 & 8.42--15.66 & 2.33 & 2.32 & 1.74$\times$ & 86.9 \\
-    10M & \texttt{omp\_reduction} & 4 & 7.37 & 5.93--8.21 & 1.16 & 0.84 & 2.74$\times$ & 68.4 \\
-    10M & \texttt{omp\_reduction} & 8 & 6.67 & 6.34--7.92 & 0.79 & 0.59 & 3.02$\times$ & 37.8 \\
-    10M & \texttt{omp\_reduction} & 12 & 5.96 & 5.09--7.37 & 0.74 & 0.78 & 3.38$\times$ & 28.2 \\
-    10M & \texttt{omp\_reduction} & 16 & 6.06 & 5.00--7.51 & 1.24 & 0.92 & 3.33$\times$ & 20.8 \\
+    10M & \texttt{seq} & 1 & 7.71 & 6.89--9.22 & 0.76 & 0.76 & 1.00$\times$ & 100.0 \\
+    10M & \texttt{omp\_reduction} & 1 & 7.95 & 7.34--8.53 & 0.46 & 0.43 & 0.97$\times$ & 97.0 \\
+    10M & \texttt{omp\_reduction} & 2 & 5.59 & 5.22--5.97 & 0.43 & 0.29 & 1.38$\times$ & 69.0 \\
+    10M & \texttt{omp\_reduction} & 4 & 5.17 & 4.32--6.03 & 1.15 & 0.71 & 1.49$\times$ & 37.3 \\
+    10M & \texttt{omp\_reduction} & 8 & 4.58 & 4.12--4.69 & 0.24 & 0.21 & 1.68$\times$ & 21.1 \\
+    10M & \texttt{omp\_reduction} & 12 & \textbf{4.37} & 4.17--5.65 & 0.29 & 0.52 & \textbf{1.77$\times$} & 14.7 \\
+    10M & \texttt{omp\_reduction} & 16 & 4.57 & 4.18--5.42 & 0.57 & 0.46 & 1.69$\times$ & 10.5 \\
+    10M & \texttt{omp\_reduction} & 24 & 4.43 & 4.16--4.87 & 0.21 & 0.23 & 1.74$\times$ & 7.3 \\
+    10M & \texttt{omp\_reduction} & 32 & 4.75 & 4.21--5.62 & 0.23 & 0.43 & 1.62$\times$ & 5.1 \\
     \midrule
-    50M & \texttt{seq} & 1 & 96.49 & 70.14--112.69 & 31.48 & 18.03 & 1.00$\times$ & 100.0 \\
-    50M & \texttt{omp\_reduction} & 1 & 93.82 & 76.49--118.69 & 16.92 & 14.84 & 1.03$\times$ & 102.9 \\
-    50M & \texttt{omp\_reduction} & 2 & 64.60 & 62.23--77.95 & 10.88 & 6.67 & 1.49$\times$ & 74.7 \\
-    50M & \texttt{omp\_reduction} & 4 & 49.44 & 43.34--53.14 & 3.65 & 3.33 & 1.95$\times$ & 48.8 \\
-    50M & \texttt{omp\_reduction} & 8 & 38.89 & 36.02--40.41 & 0.57 & 1.38 & 2.48$\times$ & 31.0 \\
-    50M & \texttt{omp\_reduction} & 12 & 36.31 & 34.50--41.29 & 2.10 & 2.31 & 2.66$\times$ & 22.2 \\
-    50M & \texttt{omp\_reduction} & 16 & 30.75 & 28.53--37.37 & 2.14 & 2.99 & 3.14$\times$ & 19.6 \\
+    50M & \texttt{seq} & 1 & 46.40 & 42.61--67.23 & 9.48 & 9.21 & 1.00$\times$ & 100.0 \\
+    50M & \texttt{omp\_reduction} & 1 & 60.59 & 46.31--71.63 & 16.34 & 10.12 & 0.77$\times$ & 76.6 \\
+    50M & \texttt{omp\_reduction} & 2 & 27.34 & 26.26--29.43 & 2.38 & 1.35 & 1.70$\times$ & 84.9 \\
+    50M & \texttt{omp\_reduction} & 4 & 26.59 & 23.23--27.12 & 0.90 & 1.35 & 1.75$\times$ & 43.6 \\
+    50M & \texttt{omp\_reduction} & 8 & 24.69 & 21.94--26.42 & 2.44 & 1.65 & 1.88$\times$ & 23.5 \\
+    50M & \texttt{omp\_reduction} & 12 & 24.28 & 21.87--26.42 & 3.20 & 1.91 & 1.91$\times$ & 15.9 \\
+    50M & \texttt{omp\_reduction} & 16 & 24.13 & 23.09--25.74 & 0.83 & 0.85 & 1.92$\times$ & 12.0 \\
+    50M & \texttt{omp\_reduction} & 24 & 27.74 & 24.82--34.50 & 5.88 & 4.09 & 1.67$\times$ & 7.0 \\
+    50M & \texttt{omp\_reduction} & 32 & \textbf{23.40} & 21.34--26.88 & 1.25 & 1.74 & \textbf{1.98$\times$} & 6.2 \\
     \midrule
-    100M & \texttt{seq} & 1 & 213.10 & 175.82--265.36 & 39.14 & 31.86 & 1.00$\times$ & 100.0 \\
-    100M & \texttt{omp\_reduction} & 1 & 186.16 & 176.63--248.66 & 25.53 & 27.49 & 1.14$\times$ & 114.5 \\
-    100M & \texttt{omp\_reduction} & 2 & 110.02 & 103.42--138.41 & 30.33 & 16.52 & 1.94$\times$ & 96.8 \\
-    100M & \texttt{omp\_reduction} & 4 & 98.15 & 77.37--105.74 & 7.09 & 9.44 & 2.17$\times$ & 54.3 \\
-    100M & \texttt{omp\_reduction} & 8 & 73.40 & 60.63--78.54 & 10.65 & 6.94 & 2.90$\times$ & 36.3 \\
-    100M & \texttt{omp\_reduction} & 12 & 71.02 & 69.41--75.50 & 3.62 & 2.46 & 3.00$\times$ & 25.0 \\
-    100M & \texttt{omp\_reduction} & 16 & 67.85 & 59.03--80.41 & 7.40 & 7.10 & 3.14$\times$ & 19.6 \\
+    100M & \texttt{seq} & 1 & 137.15 & 127.21--149.36 & 13.03 & 8.42 & 1.00$\times$ & 100.0 \\
+    100M & \texttt{omp\_reduction} & 1 & 137.23 & 125.46--151.20 & 8.92 & 8.60 & 1.00$\times$ & 99.9 \\
+    100M & \texttt{omp\_reduction} & 2 & 77.22 & 72.66--83.73 & 5.94 & 4.18 & 1.78$\times$ & 88.8 \\
+    100M & \texttt{omp\_reduction} & 4 & 56.74 & 54.74--59.80 & 1.21 & 1.63 & 2.42$\times$ & 60.4 \\
+    100M & \texttt{omp\_reduction} & 8 & 49.90 & 47.36--57.70 & 4.91 & 3.85 & 2.75$\times$ & 34.4 \\
+    100M & \texttt{omp\_reduction} & 12 & 50.00 & 44.87--55.61 & 5.29 & 3.94 & 2.74$\times$ & 22.9 \\
+    100M & \texttt{omp\_reduction} & 16 & 46.91 & 45.10--52.53 & 2.07 & 2.45 & 2.92$\times$ & 18.3 \\
+    100M & \texttt{omp\_reduction} & 24 & 48.65 & 46.59--60.61 & 5.56 & 5.42 & 2.82$\times$ & 11.8 \\
+    100M & \texttt{omp\_reduction} & 32 & \textbf{45.51} & 42.50--48.83 & 2.24 & 2.10 & \textbf{3.01$\times$} & 9.4 \\
     \bottomrule
   \end{tabular}%
   }
@@ -162,62 +170,67 @@ Bảng~\ref{tab:dot_scaling} tổng hợp thời gian tính toán (median, min--
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{../results/figures/dot_scaling_time.png}
-  \caption{Thời gian tính toán (Median, IQR và Min--Max) của Bài A1 theo số luồng trên 4 quy mô $N \in \{1\text{M}, 10\text{M}, 50\text{M}, 100\text{M}\}$.}
+  \caption{Thời gian tính toán (Median, IQR và Min--Max) của Bài A1 theo số luồng ($1 \dots 32$) trên 4 quy mô $N \in \{1\text{M}, 10\text{M}, 50\text{M}, 100\text{M}\}$, có đánh dấu ngưỡng phần cứng 16T.}
   \label{fig:dot_scaling_time}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{../results/figures/dot_scaling_speedup_efficiency.png}
-  \caption{Hệ số tăng tốc (Speedup) và hiệu suất song song (Efficiency) của Bài A1 (\texttt{omp\_reduction}, \texttt{static}).}
+  \caption{Hệ số tăng tốc (Speedup) và hiệu suất song song (Efficiency) của Bài A1 (\texttt{omp\_reduction}, \texttt{static}) cùng vùng quá tải luồng ($T > 16$).}
   \label{fig:dot_scaling_speedup}
 \end{figure}
 
 Từ kết quả thực đo rút ra ba nhận xét kỹ thuật quan trọng:
 \begin{enumerate}
-  \item \textbf{Nút thắt băng thông bộ nhớ (Memory-Bound Saturation):} Với $N = 100\text{M}$ ($1{,}6$~GB dữ liệu, lớn hơn L3 Cache gần 90 lần), chỉ riêng 1 luồng tuần tự trên P-core đã đạt băng thông đọc hiệu dụng $1{,}6\text{ GB} / 0{,}2131\text{ s} \approx 7{,}51$~GB/s. Khi mở rộng lên $T = 16$ luồng, thời gian giảm xuống $67{,}85$~ms, tương ứng băng thông hiệu dụng đạt $23{,}58$~GB/s (tiệm cận ngưỡng băng thông đọc bền vững thực tế của RAM laptop). Do đó, Speedup bão hòa sớm quanh mức \textbf{3{,}00$\times$--3{,}38$\times$} ở $T \ge 8$ và hiệu suất $E_p$ giảm dần về $\approx 19{,}6\%$ ở 16 luồng.
-  \item \textbf{Tính ổn định ở 1 luồng và nhiễu ở kích thước nhỏ:} Tại $N = 10\text{M}$ và $50\text{M}$, bản OpenMP 1 luồng đạt Speedup $0{,}99\times$ và $1{,}03\times$, xác nhận phép đo chuẩn không bị méo bởi overhead khởi động. Riêng ở $N = 1\text{M}$ (dữ liệu 16~MB nằm gọn trong L3 Cache 18~MB), thời gian tính toán dưới $1{,}4$~ms nên chịu tác động mạnh từ trạng thái xung nhịp Turbo Boost và bộ lập lịch luồng P/E-core của hệ điều hành (khiến $T=4$ vọt nhẹ lên $0{,}86$~ms và $T=2$ có Speedup danh nghĩa $3{,}07\times$ do hiệu ứng ấm cache). Vì vậy, các cỡ dữ liệu lớn $N \ge 10\text{M}$ phản ánh trung thực năng lực mở rộng song song của thuật toán.
-  \item \textbf{Ảnh hưởng của kiến trúc CPU lai (4P + 8E):} Tốc độ tăng rõ rệt nhất trong vùng $T = 1 \to 4 \to 8$; từ $T = 8 \to 12 \to 16$, mức cải thiện rất nhỏ ($73{,}40 \to 71{,}02 \to 67{,}85$~ms với $N=100\text{M}$) do băng thông bộ nhớ đã gần bão hòa và các luồng bổ sung chạy trên E-cores/Hyper-Threading không tạo thêm băng thông RAM đáng kể.
+  \item \textbf{Điểm bão hòa băng thông bộ nhớ (Memory-Bound Saturation Point):} Với $N = 100\text{M}$ ($1{,}6$~GB dữ liệu, lớn hơn L3 Cache gần 90 lần), 1 luồng tuần tự đạt băng thông đọc $1{,}6\text{ GB} / 0{,}13715\text{ s} \approx 11{,}67$~GB/s. Khi tăng lên $T = 8 \to 16$ luồng, thời gian giảm xuống $49{,}90 \to 46{,}91$~ms (băng thông hiệu dụng $\approx 34{,}1$~GB/s, tiệm cận trần băng thông RAM thực tế). Do đó, \textbf{điểm bão hòa} xuất hiện rất sớm quanh $T = 8$--$16$ với Speedup chặn trên ở mức \textbf{2{,}75$\times$--3{,}01$\times$}.
+  \item \textbf{Quá tải luồng (Thread Oversubscription) khi $T > 16$:} Khi mở rộng sang $T = 24$ và $T = 32$ (gấp $1{,}5\times$--$2\times$ số luồng logic phần cứng), Speedup hoàn toàn đi ngang hoặc tụt nhẹ ($N = 10\text{M}$ tụt từ đỉnh $1{,}77\times$ ở 12T xuống $1{,}62\times$ ở 32T; $N = 50\text{M}$ tụt về $1{,}67\times$ ở 24T kèm IQR vọt từ $0{,}83$~ms lên $5{,}88$~ms; $N = 100\text{M}$ tụt nhẹ từ $2{,}92\times$ ở 16T xuống $2{,}82\times$ ở 24T). Hiệu suất song song $E_p$ rơi xuống chỉ còn \textbf{5{,}1\%--9{,}4\%} ở 32 luồng do chi phí chuyển ngữ cảnh hệ điều hành mà không tạo thêm băng thông RAM.
+  \item \textbf{Hiệu ứng cache ở kích thước nhỏ ($N = 1\text{M}$):} Dữ liệu 16~MB nằm gọn trong L3 Cache (18~MB) nên thời gian thực thi rất nhỏ ($0{,}20$--$0{,}61$~ms), dễ chịu dao động xung nhịp Turbo Boost. Vì vậy, các cỡ lớn $N \ge 10\text{M}$ phản ánh trung thực nhất hành vi mở rộng và điểm bão hòa của thuật toán.
 \end{enumerate}
 
 \subsection{So sánh ba phương án đồng bộ: \texttt{reduction}, \texttt{local\_padded} và \texttt{atomic}}
-Bảng~\ref{tab:dot_methods_sched} và Hình~\ref{fig:dot_methods} trình bày kết quả đối chứng tại $N = 50\text{M}$ ($800$~MB dữ liệu, baseline tuần tự \texttt{seq} có Median $= 134{,}42$~ms, IQR $= 12{,}42$~ms).
+Bảng~\ref{tab:dot_methods_sched} và Hình~\ref{fig:dot_methods} trình bày kết quả đối chứng tại $N = 50\text{M}$ ($800$~MB dữ liệu, baseline tuần tự \texttt{seq} có Median $= 63{,}08$~ms, IQR $= 2{,}21$~ms) với dãy luồng $T \in \{1, 4, 8, 16, 32\}$.
 
 \begin{table}[htbp]
   \centering
-  \caption{So sánh phương án đồng bộ và chiến lược lập lịch cho Bài A1 tại $N = 50\text{M}$ (7 lần chạy, \texttt{seq} $= 134{,}42$~ms)}
+  \caption{So sánh phương án đồng bộ và chiến lược lập lịch cho Bài A1 tại $N = 50\text{M}$ (7 lần chạy, \texttt{seq} $= 63{,}08$~ms)}
   \label{tab:dot_methods_sched}
   \resizebox{\textwidth}{!}{%
   \begin{tabular}{llrrrrrrr}
     \toprule
     Phương án & Lập lịch & Luồng & Median (ms) & Min--Max (ms) & IQR (ms) & Std (ms) & Speedup & Eff. (\%) \\
     \midrule
-    \texttt{seq} & \texttt{static} & 1 & 134.42 & 119.78--152.22 & 12.42 & 10.90 & 1.00$\times$ & 100.0 \\
+    \texttt{seq} & \texttt{static} & 1 & 63.08 & 59.93--67.46 & 2.21 & 2.43 & 1.00$\times$ & 100.0 \\
     \midrule
-    \texttt{omp\_reduction} & \texttt{static} & 1 & 91.01 & 84.74--122.22 & 25.94 & 15.84 & 1.48$\times$ & 147.7 \\
-    \texttt{omp\_reduction} & \texttt{static} & 4 & 40.61 & 36.40--47.78 & 3.19 & 3.60 & 3.31$\times$ & 82.8 \\
-    \texttt{omp\_reduction} & \texttt{static} & 8 & 36.24 & 33.98--41.46 & 3.66 & 2.76 & 3.71$\times$ & 46.4 \\
-    \texttt{omp\_reduction} & \texttt{static} & 16 & 36.66 & 34.28--38.06 & 1.43 & 1.40 & 3.67$\times$ & 22.9 \\
+    \texttt{omp\_reduction} & \texttt{static} & 1 & 62.11 & 60.47--64.55 & 0.72 & 1.23 & 1.02$\times$ & 101.6 \\
+    \texttt{omp\_reduction} & \texttt{static} & 4 & 29.60 & 25.79--30.55 & 2.39 & 1.91 & 2.13$\times$ & 53.3 \\
+    \texttt{omp\_reduction} & \texttt{static} & 8 & 30.57 & 25.70--36.51 & 4.67 & 3.75 & 2.06$\times$ & 25.8 \\
+    \texttt{omp\_reduction} & \texttt{static} & 16 & \textbf{22.76} & 22.26--23.49 & \textbf{0.27} & 0.40 & \textbf{2.77$\times$} & 17.3 \\
+    \texttt{omp\_reduction} & \texttt{static} & 32 & 23.78 & 22.10--24.50 & 0.64 & 0.82 & 2.65$\times$ & 8.3 \\
     \midrule
-    \texttt{omp\_local\_padded} & \texttt{static} & 1 & 98.94 & 89.54--120.28 & 15.66 & 11.57 & 1.36$\times$ & 135.9 \\
-    \texttt{omp\_local\_padded} & \texttt{static} & 4 & 39.64 & 36.66--40.70 & 2.49 & 1.60 & 3.39$\times$ & 84.8 \\
-    \texttt{omp\_local\_padded} & \texttt{static} & 8 & \textbf{29.07} & 27.84--31.60 & \textbf{1.01} & 1.19 & \textbf{4.62$\times$} & 57.8 \\
-    \texttt{omp\_local\_padded} & \texttt{static} & 16 & 32.85 & 27.55--38.94 & 2.43 & 3.48 & 4.09$\times$ & 25.6 \\
+    \texttt{omp\_local\_padded} & \texttt{static} & 1 & 63.41 & 60.20--72.08 & 2.13 & 3.90 & 0.99$\times$ & 99.5 \\
+    \texttt{omp\_local\_padded} & \texttt{static} & 4 & 30.06 & 27.62--30.95 & 1.99 & 1.31 & 2.10$\times$ & 52.5 \\
+    \texttt{omp\_local\_padded} & \texttt{static} & 8 & \textbf{24.78} & 23.11--28.98 & 2.26 & 2.02 & \textbf{2.55$\times$} & 31.8 \\
+    \texttt{omp\_local\_padded} & \texttt{static} & 16 & 28.39 & 23.34--31.04 & 5.26 & 3.17 & 2.22$\times$ & 13.9 \\
+    \texttt{omp\_local\_padded} & \texttt{static} & 32 & 25.39 & 24.63--32.23 & 2.49 & 2.69 & 2.48$\times$ & 7.8 \\
     \midrule
-    \texttt{omp\_atomic} & \texttt{static} & 1 & 629.20 & 627.07--687.28 & 8.40 & 21.77 & 0.21$\times$ & 21.4 \\
-    \texttt{omp\_atomic} & \texttt{static} & 4 & 3265.18 & 3073.42--3403.70 & 80.46 & 108.54 & 0.04$\times$ & 1.0 \\
-    \texttt{omp\_atomic} & \texttt{static} & 8 & 3345.08 & 2882.14--3398.23 & 59.30 & 179.25 & 0.04$\times$ & 0.5 \\
-    \texttt{omp\_atomic} & \texttt{static} & 16 & 3069.61 & 2829.67--3582.20 & 477.48 & 297.08 & 0.04$\times$ & 0.3 \\
+    \texttt{omp\_atomic} & \texttt{static} & 1 & 589.52 & 586.54--599.82 & 7.83 & 5.17 & 0.11$\times$ & 10.7 \\
+    \texttt{omp\_atomic} & \texttt{static} & 4 & 3158.94 & 2091.71--3236.65 & 169.02 & 407.94 & 0.02$\times$ & 0.5 \\
+    \texttt{omp\_atomic} & \texttt{static} & 8 & 3482.32 & 3379.02--3522.15 & 39.13 & 47.74 & 0.02$\times$ & 0.2 \\
+    \texttt{omp\_atomic} & \texttt{static} & 16 & 3488.07 & 3468.96--3541.20 & 31.01 & 25.26 & 0.02$\times$ & 0.1 \\
+    \texttt{omp\_atomic} & \texttt{static} & 32 & 3427.81 & 3388.48--3523.25 & 77.72 & 52.30 & 0.02$\times$ & 0.1 \\
     \midrule
-    \texttt{omp\_reduction} & \texttt{dynamic} & 1 & 184.47 & 147.97--197.70 & 18.39 & 17.85 & 0.73$\times$ & 72.9 \\
-    \texttt{omp\_reduction} & \texttt{dynamic} & 4 & 57.54 & 53.12--63.93 & 4.35 & 3.74 & 2.34$\times$ & 58.4 \\
-    \texttt{omp\_reduction} & \texttt{dynamic} & 8 & 43.04 & 37.79--56.94 & 3.87 & 6.20 & 3.12$\times$ & 39.0 \\
-    \texttt{omp\_reduction} & \texttt{dynamic} & 16 & 36.22 & 28.91--41.59 & 5.78 & 4.56 & 3.71$\times$ & 23.2 \\
+    \texttt{omp\_reduction} & \texttt{dynamic} & 1 & 68.97 & 61.85--98.80 & 3.08 & 11.97 & 0.91$\times$ & 91.5 \\
+    \texttt{omp\_reduction} & \texttt{dynamic} & 4 & 37.78 & 36.74--38.99 & 0.86 & 0.80 & 1.67$\times$ & 41.7 \\
+    \texttt{omp\_reduction} & \texttt{dynamic} & 8 & 31.54 & 24.64--35.98 & 1.20 & 3.37 & 2.00$\times$ & 25.0 \\
+    \texttt{omp\_reduction} & \texttt{dynamic} & 16 & 25.08 & 24.46--27.69 & 1.86 & 1.26 & 2.51$\times$ & 15.7 \\
+    \texttt{omp\_reduction} & \texttt{dynamic} & 32 & 25.52 & 24.89--31.84 & 6.30 & 3.43 & 2.47$\times$ & 7.7 \\
     \midrule
-    \texttt{omp\_reduction} & \texttt{guided} & 1 & 134.78 & 121.60--156.41 & 13.37 & 11.69 & 1.00$\times$ & 99.7 \\
-    \texttt{omp\_reduction} & \texttt{guided} & 4 & 41.78 & 36.09--46.19 & 3.57 & 3.44 & 3.22$\times$ & 80.4 \\
-    \texttt{omp\_reduction} & \texttt{guided} & 8 & 43.33 & 36.63--45.31 & 1.81 & 2.93 & 3.10$\times$ & 38.8 \\
-    \texttt{omp\_reduction} & \texttt{guided} & 16 & 51.16 & 42.76--94.52 & 14.93 & 18.42 & 2.63$\times$ & 16.4 \\
+    \texttt{omp\_reduction} & \texttt{guided} & 1 & 71.75 & 69.85--101.92 & 16.50 & 13.06 & 0.88$\times$ & 87.9 \\
+    \texttt{omp\_reduction} & \texttt{guided} & 4 & 34.39 & 31.15--37.30 & 3.12 & 2.20 & 1.83$\times$ & 45.9 \\
+    \texttt{omp\_reduction} & \texttt{guided} & 8 & 32.30 & 30.82--35.25 & 3.79 & 2.04 & 1.95$\times$ & 24.4 \\
+    \texttt{omp\_reduction} & \texttt{guided} & 16 & 30.63 & 27.68--53.80 & 3.82 & 9.18 & 2.06$\times$ & 12.9 \\
+    \texttt{omp\_reduction} & \texttt{guided} & 32 & 26.38 & 23.23--29.44 & 3.31 & 2.29 & 2.39$\times$ & 7.5 \\
     \bottomrule
   \end{tabular}%
   }
@@ -226,32 +239,32 @@ Bảng~\ref{tab:dot_methods_sched} và Hình~\ref{fig:dot_methods} trình bày k
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{../results/figures/dot_methods_comparison.png}
-  \caption{So sánh thời gian tính toán (thang log) và Speedup giữa \texttt{omp\_reduction}, \texttt{omp\_local\_padded} và \texttt{omp\_atomic} tại $N = 50\text{M}$, \texttt{static}.}
+  \caption{So sánh thời gian tính toán (thang log) và Speedup giữa \texttt{omp\_reduction}, \texttt{omp\_local\_padded} và \texttt{omp\_atomic} tại $N = 50\text{M}$, \texttt{static} ($T \in \{1, 4, 8, 16, 32\}$).}
   \label{fig:dot_methods}
 \end{figure}
 
-Kết quả cho thấy sự phân hóa cực kỳ rõ nét:
+Kết quả cho thấy sự phân hóa rất rõ nét:
 \begin{itemize}
-  \item \textbf{\texttt{omp\_local\_padded} đạt hiệu năng tốt nhất và ổn định nhất:} Tại $T = 8$ luồng, thời gian median chỉ còn \textbf{29{,}07~ms} (IQR $= 1{,}01$~ms), đạt Speedup \textbf{4{,}62$\times$} (băng thông hiệu dụng $\approx 27{,}52$~GB/s), nhanh hơn \texttt{omp\_reduction} ($36{,}24$~ms, $3{,}71\times$) khoảng 20\%. Nhờ sử dụng biến thanh ghi \texttt{local\_sum}, mệnh đề \texttt{nowait} và căn chỉnh \texttt{alignas(64)}, luồng chỉ ghi bộ nhớ đúng 1 lần trên cache line tách biệt, vừa loại bỏ False Sharing vừa giữ thứ tự cộng gộp xác định.
-  \item \textbf{\texttt{omp\_reduction}} có mã nguồn gọn gàng nhất, đạt hiệu năng rất tốt ($3{,}71\times$ ở 8T và $3{,}67\times$ ở 16T), phù hợp làm chuẩn mặc định trong thực tế.
-  \item \textbf{\texttt{omp\_atomic} thất bại nặng nề về hiệu năng:} Ngay cả ở 1 luồng đã chậm gấp $4{,}7\times$ tuần tự ($629{,}20$~ms) do lệnh nguyên tử phá vỡ khả năng vector hóa SIMD và ống lệnh; khi tăng lên 4--16 luồng, thời gian vọt lên $3070$--$3345$~ms (Speedup chỉ $0{,}04\times$, chậm hơn \texttt{omp\_local\_padded} trên \textbf{115 lần} ở 8 luồng) vì $50\text{M}$ phép cập nhật đồng thời vào một đường cache duy nhất gây bão lưu lượng đồng bộ cache.
+  \item \textbf{\texttt{omp\_reduction} (\texttt{static}) đạt hiệu năng và độ ổn định tốt nhất:} Đạt đỉnh ngay tại ngưỡng phần cứng $T = 16$ với thời gian median \textbf{22{,}76~ms} (IQR chỉ $0{,}27$~ms, Speedup \textbf{2{,}77$\times$}, băng thông hiệu dụng $\approx 35{,}1$~GB/s). Khi đẩy lên 32 luồng (oversubscription), thời gian tăng nhẹ lên $23{,}78$~ms ($2{,}65\times$).
+  \item \textbf{\texttt{omp\_local\_padded}} đạt hiệu năng tương đương và mạnh nhất ở 8 luồng ($24{,}78$~ms, $2{,}55\times$) nhờ căn chỉnh \texttt{alignas(64)} triệt tiêu False Sharing, đồng thời bảo toàn thứ tự cộng xác định.
+  \item \textbf{\texttt{omp\_atomic} thất bại nặng nề về hiệu năng:} Ngay ở 1 luồng đã chậm gấp $9{,}3\times$ tuần tự ($589{,}52$~ms) do lệnh nguyên tử phá vỡ vector hóa SIMD; ở 4--32 luồng thời gian vọt lên $3159$--$3488$~ms (Speedup chỉ $0{,}02\times$, chậm hơn \texttt{omp\_reduction} 16T trên \textbf{153 lần}) do bão tranh chấp cache line giữa các nhân.
 \end{itemize}
 
 \subsection{Ảnh hưởng của chiến lược lập lịch và tách phạm vi đo}
 Hình~\ref{fig:dot_schedule} so sánh ba chiến lược lập lịch \texttt{static}, \texttt{dynamic(4096)} và \texttt{guided} cho \texttt{omp\_reduction} tại $N = 50\text{M}$:
 \begin{itemize}
-  \item Ở $T \in \{1, 4, 8\}$, \texttt{schedule(static)} vượt trội hoàn toàn ($40{,}61$~ms ở 4T so với $57{,}54$~ms của \texttt{dynamic}). Vì chi phí mỗi vòng lặp của Dot Product hoàn toàn đồng nhất, cơ chế cấp phát động theo khối 4096 phần tử tạo thêm chi phí tranh chấp hàng đợi công việc không cần thiết.
-  \item Tại $T = 16$, \texttt{dynamic(4096)} đạt $36{,}22$~ms ($3{,}71\times$), ngang bằng và nhỉnh nhẹ \texttt{static} ($36{,}66$~ms, $3{,}67\times$) do cho phép các P-core xử lý nhanh tiếp nhận thêm chunk thay vì phải chờ các E-core chậm hơn ở rào chắn cuối. Ngược lại, \texttt{guided} có độ biến động lớn nhất ở 16T ($51{,}16$~ms, IQR $= 14{,}93$~ms) vì các khối lớn ban đầu có thể bị gán vào E-core làm kéo dài thời gian hoàn tất của luồng chậm nhất.
+  \item \texttt{schedule(static)} vượt trội nhất quán ở mọi mức luồng ($29{,}60$~ms ở 4T và $22{,}76$~ms ở 16T so với $37{,}78$~ms và $25{,}08$~ms của \texttt{dynamic}), bởi khối lượng tính toán trên từng phần tử Dot Product hoàn toàn đồng nhất.
+  \item Ở vùng quá tải $T = 32$, cả \texttt{static} ($22{,}76 \to 23{,}78$~ms) và \texttt{dynamic} ($25{,}08 \to 25{,}52$~ms, IQR tăng $1{,}86 \to 6{,}30$~ms) đều không nhanh hơn $T = 16$, khẳng định điểm bão hòa đã đạt tại ngưỡng phần cứng.
 \end{itemize}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{../results/figures/dot_schedule_comparison.png}
-  \caption{So sánh thời gian tính toán và Speedup giữa \texttt{static}, \texttt{dynamic(4096)} và \texttt{guided} trên \texttt{omp\_reduction} tại $N = 50\text{M}$.}
+  \caption{So sánh thời gian tính toán và Speedup giữa \texttt{static}, \texttt{dynamic(4096)} và \texttt{guided} trên \texttt{omp\_reduction} tại $N = 50\text{M}$ (mở rộng tới 32 luồng).}
   \label{fig:dot_schedule}
 \end{figure}
 
-Cuối cùng, Hình~\ref{fig:dot_breakdown} minh họa tầm quan trọng của việc \textbf{tách phạm vi đo thời gian} và minh chứng trực tiếp cho \textbf{Định luật Amdahl}~\cite{amdahl1967validity}. Với $N = 100\text{M}$, pha khởi tạo hai vector ngẫu nhiên tuần tự bằng \texttt{mt19937\_64} tiêu tốn $2564{,}18$~ms (chiếm hơn $92\%$ tổng thời gian chạy tuần tự), trong khi phép tính tích vô hướng chỉ chiếm $213{,}10$~ms (và giảm còn $67{,}85$~ms với 16 luồng). Nếu gộp cả khởi tạo vào thời gian đo tổng thể, Speedup toàn chương trình chỉ đạt $2777{,}27 / 2632{,}03 \approx 1{,}055\times$, che khuất hoàn toàn hiệu quả song song hóa của hạt nhân tính toán. Do đó, việc tách biệt \texttt{init\_ms} và \texttt{compute\_ms} là nguyên tắc bắt buộc khi đánh giá hiệu năng thuật toán song song.
+Cuối cùng, Hình~\ref{fig:dot_breakdown} minh họa tầm quan trọng của việc \textbf{tách phạm vi đo thời gian} và minh chứng trực tiếp cho \textbf{Định luật Amdahl}~\cite{amdahl1967validity}. Với $N = 100\text{M}$, pha khởi tạo hai vector ngẫu nhiên tuần tự bằng \texttt{mt19937\_64} tiêu tốn $2324{,}37$~ms (chiếm hơn $94\%$ tổng thời gian chạy tuần tự), trong khi phép tính tích vô hướng chỉ chiếm $137{,}15$~ms (giảm còn $46{,}91$~ms ở 16 luồng). Nếu gộp cả khởi tạo vào thời gian đo tổng thể, Speedup toàn chương trình chỉ đạt $2461{,}52 / 2371{,}29 \approx 1{,}04\times$, che khuất hoàn toàn hiệu quả song song hóa của hạt nhân tính toán. Do đó, việc tách biệt \texttt{init\_ms} và \texttt{compute\_ms} là nguyên tắc bắt buộc khi đánh giá hiệu năng thuật toán song song.
 
 \begin{figure}[htbp]
   \centering

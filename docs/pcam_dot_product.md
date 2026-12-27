@@ -42,10 +42,10 @@ Với $N \in \{10^6, 10^7, 5\cdot 10^7, 10^8\}$, việc lập lịch cho từng 
 ### Bước 4: Mapping (Ánh xạ lên phần cứng)
 
 - **Môi trường thực nghiệm:** CPU lai (Hybrid Architecture) Intel Core i5-12500H gồm **12 nhân vật lý** (4 P-cores hiệu năng cao + 8 E-cores tiết kiệm điện) và **16 luồng logic**.
-- **Ánh xạ luồng:** Khảo sát với $T \in \{1, 2, 4, 8, 12, 16\}$ luồng OpenMP.
+- **Ánh xạ luồng:** Khảo sát với $T \in \{1, 2, 4, 8, 12, 16, 24, 32\}$ luồng OpenMP (bao gồm vùng quá tải luồng $T > 16$ để xác định rõ **điểm bão hòa — Saturation Point** và hiện tượng **Thread Oversubscription**).
 - **Dự đoán hiệu năng:**
-  - Với $N$ nhỏ (dữ liệu nằm trong cache), overhead khởi tạo/đồng bộ luồng OpenMP có thể làm giảm Speedup.
-  - Với $N$ lớn ($50\text{M} - 100\text{M}$, vượt L3 Cache), tốc độ tăng nhanh ở $T = 2, 4$ nhưng sẽ **bão hòa sớm** khi băng thông RAM đạt trần, và có thể chững/giảm nhẹ khi mở rộng sang E-cores và Hyper-Threading ($T = 12, 16$).
+  - Với $N$ nhỏ (dữ liệu nằm trong cache), overhead khởi tạo/đồng bộ luồng OpenMP làm giảm Speedup và hiệu suất.
+  - Với $N$ lớn ($50\text{M} - 100\text{M}$, vượt L3 Cache), tốc độ tăng nhanh ở $T = 2, 4$ nhưng sẽ **bão hòa sớm** quanh $T = 8..16$ khi băng thông RAM đạt trần; khi tăng tiếp lên $T = 24, 32$ vượt ngưỡng 16 luồng phần cứng, Speedup đi ngang hoặc tụt nhẹ kèm độ biến động tăng (oversubscription) và Efficiency giảm mạnh xuống dưới 10%.
 
 ---
 

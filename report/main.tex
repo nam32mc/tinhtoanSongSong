@@ -1,0 +1,148 @@
+\documentclass[12pt,a4paper]{report}
+
+\usepackage[utf8]{vietnam}
+\usepackage[T5]{fontenc}
+\usepackage{indentfirst}
+\usepackage[left=3.0cm, right=2.0cm, top=2.2cm, bottom=2.2cm]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue!70!black}\bfseries,
+  commentstyle=\color{green!45!black}\itshape,
+  stringstyle=\color{red!60!black},
+  backgroundcolor=\color{gray!8},
+  frame=single,
+  rulecolor=\color{gray!35},
+  breaklines=true,
+  showstringspaces=false,
+  tabsize=4,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  xleftmargin=1.5em,
+  framexleftmargin=1.2em
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textit{Đồ án Lập trình Tính toán Song song (2026-1)}}
+\fancyhead[R]{\small\textit{Nhóm 21 — K-Means Song song}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\begin{document}
+
+% ============================================================================
+% TRANG BÌA
+% ============================================================================
+\begin{titlepage}
+  \thispagestyle{empty}
+  \newgeometry{top=2cm, bottom=2cm, left=2.5cm, right=2.5cm}
+
+  \begin{tikzpicture}[remember picture, overlay]
+    \draw[line width=2.5pt]
+      ($(current page.north west) + (1.8cm,-1.8cm)$)
+      rectangle
+      ($(current page.south east) + (-1.8cm,1.8cm)$);
+    \draw[line width=1.0pt]
+      ($(current page.north west) + (1.95cm,-1.95cm)$)
+      rectangle
+      ($(current page.south east) + (-1.95cm,1.95cm)$);
+  \end{tikzpicture}
+
+  \begin{center}
+    {\fontsize{14pt}{16pt}\selectfont \textbf{ĐẠI HỌC BÁCH KHOA HÀ NỘI}}\\
+    {\fontsize{14pt}{16pt}\selectfont \textbf{KHOA TOÁN -- TIN}}
+
+    \vspace{1.2cm}
+    \includegraphics[width=0.18\textwidth]{images/hust.jpg}
+    \vspace{1.2cm}
+
+    {\fontsize{20pt}{24pt}\selectfont \textbf{BÁO CÁO ĐỒ ÁN MÔN HỌC}}\\
+    \vspace{0.3cm}
+    {\fontsize{14pt}{18pt}\selectfont \textbf{LẬP TRÌNH TÍNH TOÁN SONG SONG (2026-1)}}
+
+    \vspace{1.2cm}
+    {\fontsize{16pt}{22pt}\selectfont \textbf{BÀI CHUNG A1: TÍCH VÔ HƯỚNG HAI VECTOR}}\\
+    \vspace{0.2cm}
+    {\fontsize{16pt}{22pt}\selectfont \textbf{BÀI RIÊNG A2 (CHỦ ĐỀ 6): PHÂN CỤM K-MEANS SONG SONG BẰNG OPENMP}}
+  \end{center}
+
+  \vspace{1.5cm}
+  \noindent\hspace{1.8cm}
+  \begin{tabular}{l l}
+    \textbf{Giảng viên hướng dẫn:} & \textbf{TS. Vũ Thành Nam} \\[6pt]
+    \textbf{Nhóm thực hiện:}       & \textbf{Nhóm 21} \\[6pt]
+    \textbf{Thành viên 1 (TV1):}   & \textbf{Trần Sơn Nam -- 20237370} \\[4pt]
+    \textbf{Thành viên 2 (TV2):}   & \textbf{Đỗ Hoàng Lịch -- [MSSV TV2]} \\
+  \end{tabular}
+
+  \vfill
+  \begin{center}
+    {\fontsize{13pt}{16pt}\selectfont \textbf{HÀ NỘI -- 2026}}
+  \end{center}
+  \restoregeometry
+\end{titlepage}
+
+% ============================================================================
+% MỤC LỤC & DANH MỤC
+% ============================================================================
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\listoffigures
+\listoftables
+\clearpage
+
+% ============================================================================
+% MỞ ĐẦU & PHÂN CÔNG
+% ============================================================================
+\pagenumbering{arabic}
+\chapter*{Lời mở đầu}
+\addcontentsline{toc}{chapter}{Lời mở đầu}
+
+Báo cáo này trình bày kết quả thiết kế, cài đặt, kiểm chứng và đánh giá hiệu năng hai bài toán song song hóa trên mô hình bộ nhớ chia sẻ bằng OpenMP trong khuôn khổ môn học \textit{Lập trình Tính toán Song song (2026-1)}:
+\begin{itemize}
+  \item \textbf{Chương 1 --- Bài chung A1:} Tính tích vô hướng hai vector (\textit{Dot Product}), khảo sát đặc trưng nghẽn băng thông bộ nhớ (\textit{Memory-Bound}), đối chiếu các cơ chế đồng bộ (\texttt{reduction}, \texttt{local\_padded}, \texttt{atomic}) và các chiến lược lập lịch (\texttt{static}, \texttt{dynamic}, \texttt{guided}).
+  \item \textbf{Chương 2 --- Bài riêng A2 (Chủ đề 6):} Song song hóa thuật toán phân cụm \textbf{K-Means} đa chiều bằng OpenMP (song song hóa K-Means++, Pha Gán cụm và xử lý tranh chấp dữ liệu ở Pha Cập nhật tâm bằng tích lũy cục bộ kết hợp \texttt{critical}), kiểm chứng 0 sai lệch nhãn và đánh giá hiệu năng trên 4 trục thí nghiệm ($N$, $D$, $K$ và chất lượng khởi tạo).
+  \item \textbf{Kết luận và hướng phát triển:} Tổng hợp kết quả thực đo, bài học rút ra về lập trình song song và các hướng mở rộng.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Bảng phân công công việc của nhóm}
+  \begin{tabular}{clll}
+    \toprule
+    Vai trò & Họ và tên & MSSV & Nội dung đảm nhận \\
+    \midrule
+    TV1 & Trần Sơn Nam & 20237370 & Khung dự án, \texttt{timer\_stats.hpp}, A1 tuần tự, A2 OpenMP \& benchmark/test, Chương 2 \\
+    TV2 & Đỗ Hoàng Lịch & [MSSV TV2] & A1 OpenMP \& benchmark/test, A2 dữ liệu \& tuần tự, vẽ biểu đồ, Chương 1 \& Kết luận \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ============================================================================
+% NỘI DUNG CHÍNH
+% ============================================================================
+\input{content/chuong1_dot_product}
+\input{content/chuong2_kmeans}
+\input{content/ketluan}
+
+% ============================================================================
+% TÀI LIỆU THAM KHẢO
+% ============================================================================
+\bibliographystyle{plain}
+\addcontentsline{toc}{chapter}{Tài liệu tham khảo}
+\bibliography{references}
+
+\end{document}

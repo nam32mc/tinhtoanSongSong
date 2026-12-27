@@ -38,19 +38,17 @@ PALETTE = {
 
 METHOD_COLORS = {
     "seq": PALETTE["slate"],
+    "omp": PALETTE["blue"],
     "omp_reduction": PALETTE["blue"],
     "omp_local_padded": PALETTE["teal"],
-    "omp_local_det": PALETTE["blue"],
-    "omp_critical": PALETTE["orange"],
     "omp_atomic": PALETTE["red"],
 }
 
 METHOD_LABELS = {
     "seq": "Tuần tự (seq)",
+    "omp": "OpenMP (omp)",
     "omp_reduction": "OpenMP reduction",
     "omp_local_padded": "OpenMP local_padded (64B)",
-    "omp_local_det": "OpenMP local_det (64B, xác định)",
-    "omp_critical": "OpenMP critical",
     "omp_atomic": "OpenMP atomic",
 }
 
@@ -135,7 +133,7 @@ def enrich_kmeans_quartiles(
     df = km_summary.copy()
     if km_runs is None or km_runs.empty:
         return df
-    keys = ["experiment", "n", "d", "k", "init_method", "method", "schedule", "threads"]
+    keys = ["experiment", "n", "d", "k", "init_method", "method", "threads"]
     q_df = (
         km_runs.groupby(keys, as_index=False)["compute_ms"]
         .agg(
@@ -201,6 +199,30 @@ def save_figure(fig: plt.Figure, out_path: Path, dpi: int) -> Path:
     return out_path
 
 
+def mark_hw_limit(
+    ax: plt.Axes,
+    threads: Iterable[int],
+    hw_threads: int = 16,
+    show_label: bool = True,
+) -> None:
+    """Ve duong moc nguong phan cung (16T) va to nen nhe vung qua tai (Oversubscription)."""
+    t_list = [int(t) for t in threads]
+    if not t_list or max(t_list) <= hw_threads:
+        return
+    max_t = max(t_list)
+    ax.axvspan(hw_threads, max_t + 1.0, color="#fee2e2", alpha=0.45, zorder=0)
+    ax.axvline(
+        hw_threads,
+        color="#b91c1c",
+        linestyle="-.",
+        linewidth=1.25,
+        alpha=0.85,
+        label=f"Ngưỡng phần cứng ({hw_threads}T)" if show_label else None,
+        zorder=2,
+    )
+    ax.set_xlim(left=0, right=max_t + 1.0)
+
+
 # ============================================================================
 # PHAN 1: BIEU DO BAI CHUNG A1 — DOT PRODUCT
 # ============================================================================
@@ -244,10 +266,10 @@ def plot_dot_scaling_time(df_dot: pd.DataFrame, out_dir: Path, dpi: int) -> Path
             )
             ax.axhspan(seq_min, seq_max, color=PALETTE["red"], alpha=0.08, zorder=1)
 
-        # Ghi nhan median tai 1, 4, 8 va 16 luong voi nen trang chong chong cheo thanh sai so
+        # Ghi nhan median tai cac moc dai dien (bao gom nguong 16T va vung qua tai)
         for _, row in omp_df.iterrows():
             t = int(row["threads"])
-            if t in (1, 4, 8, 16) or t == threads[-1]:
+            if t in (1, 4, 8, 16, 24, 32) or t == threads[-1]:
                 val = float(row["compute_median_ms"])
                 ax.annotate(
                     f"{val:.2f}",
@@ -255,7 +277,7 @@ def plot_dot_scaling_time(df_dot: pd.DataFrame, out_dir: Path, dpi: int) -> Path
                     xytext=(0, 8),
                     textcoords="offset points",
                     ha="center",
-                    fontsize=8.1,
+                    fontsize=7.8,
                     color=PALETTE["slate"],
                     bbox={"boxstyle": "round,pad=0.14", "facecolor": "white", "edgecolor": "none", "alpha": 0.84},
                     zorder=6,
@@ -265,12 +287,14 @@ def plot_dot_scaling_time(df_dot: pd.DataFrame, out_dir: Path, dpi: int) -> Path
             float(omp_df["compute_max_ms"].max()),
             float(seq_row["compute_max_ms"].iloc[0]) if not seq_row.empty else 0.0,
         )
+        mark_hw_limit(ax, threads, show_label=(idx == 0))
         ax.set_title(f"N = {format_n(int(n_val))} phần tử ({int(n_val):,})")
         ax.set_xlabel("Số luồng OpenMP (T)")
         ax.set_ylabel("Thời gian tính toán (ms)")
         ax.set_xticks(threads)
-        ax.set_ylim(bottom=0, top=max_y * 1.15)
-        ax.legend(loc="upper right", fontsize=8.3)
+        ax.tick_params(axis="x", labelsize=8.5)
+        ax.set_ylim(bottom=0, top=max_y * 1.16)
+        ax.legend(loc="upper right", fontsize=8.0)
 
     for extra_ax in axes_flat[len(ns) :]:
         extra_ax.set_visible(False)
@@ -326,36 +350,40 @@ def plot_dot_scaling_speedup_efficiency(
     g_max = sub[sub["n"] == ns[-1]].sort_values("threads")
     for _, row in g_max.iterrows():
         t = int(row["threads"])
-        if t in (2, 4, 8, 12, 16):
+        if t in (2, 4, 8, 16, 24, 32):
             ax1.annotate(
                 f"{row['speedup']:.2f}×",
                 xy=(t, row["speedup"]),
                 xytext=(0, 7),
                 textcoords="offset points",
                 ha="center",
-                fontsize=8.3,
+                fontsize=8.0,
                 fontweight="semibold",
                 color=PALETTE["blue"],
             )
 
+    mark_hw_limit(ax1, all_threads, show_label=True)
     ax1.axhline(1.0, color="#94a3b8", linestyle=":", linewidth=1.2)
     ax1.set_title("Hệ số tăng tốc (Speedup) theo số luồng")
     ax1.set_xlabel("Số luồng OpenMP (T)")
     ax1.set_ylabel("Speedup ($T_{\\mathrm{seq}} / T_{\\mathrm{par}}$)")
     ax1.set_xticks(all_threads)
-    ax1.set_ylim(bottom=0, top=max(4.2, float(sub["speedup"].max()) * 1.18))
-    ax1.legend(loc="lower right")
+    ax1.tick_params(axis="x", labelsize=8.5)
+    ax1.set_ylim(bottom=0, top=max(4.2, float(sub["speedup"].max()) * 1.22))
+    ax1.legend(loc="lower right", fontsize=8.2)
 
+    mark_hw_limit(ax2, all_threads, show_label=True)
     ax2.axhline(100.0, color=PALETTE["red"], linestyle="--", linewidth=1.2, label="Lý tưởng (100%)")
     ax2.set_title("Hiệu suất song song (Efficiency) theo số luồng")
     ax2.set_xlabel("Số luồng OpenMP (T)")
     ax2.set_ylabel("Efficiency (%)")
     ax2.set_xticks(all_threads)
+    ax2.tick_params(axis="x", labelsize=8.5)
     ax2.set_ylim(bottom=0, top=max(115.0, float(sub["efficiency"].max()) * 108.0))
-    ax2.legend(loc="upper right")
+    ax2.legend(loc="upper right", fontsize=8.2)
 
     fig.suptitle(
-        "Bài A1 (Dot Product): Speedup & Efficiency — Bão hòa ~3.1–3.5× do giới hạn băng thông bộ nhớ (Memory-Bound)",
+        "Bài A1 (Dot Product): Speedup & Efficiency — Bão hòa băng thông & Vùng quá tải luồng (T > 16)",
         fontsize=12.0,
         fontweight="bold",
         y=1.02,
@@ -373,7 +401,7 @@ def plot_dot_methods_comparison(df_dot: pd.DataFrame, out_dir: Path, dpi: int) -
     seq_med = float(sub[sub["method"] == "seq"]["compute_median_ms"].iloc[0])
     n_val = int(sub["n"].iloc[0])
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 5.0))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 5.0))
     x = np.arange(len(threads))
     width = 0.25
 
@@ -518,13 +546,14 @@ def plot_dot_schedule_comparison(df_dot: pd.DataFrame, out_dir: Path, dpi: int) 
     ax1.set_ylim(0, float(sub["compute_max_ms"].max()) * 1.16)
     ax1.legend(loc="upper right")
 
+    mark_hw_limit(ax2, threads, show_label=True)
     ax2.axhline(1.0, color=PALETTE["slate"], linestyle="--", linewidth=1.2)
     ax2.set_title("Speedup của omp_reduction theo chiến lược lập lịch")
     ax2.set_xlabel("Số luồng OpenMP (T)")
     ax2.set_ylabel("Speedup ($T_{\\mathrm{seq}} / T_{\\mathrm{par}}$)")
     ax2.set_xticks(threads)
-    ax2.set_ylim(0, float(sub["speedup"].max()) * 1.18)
-    ax2.legend(loc="lower right")
+    ax2.set_ylim(0, float(sub["speedup"].max()) * 1.22)
+    ax2.legend(loc="lower right", fontsize=8.3)
 
     fig.suptitle(
         f"Bài A1 (Dot Product, N = {format_n(n_val)}): So sánh schedule(static), dynamic(4096) và guided",
@@ -606,7 +635,7 @@ def plot_kmeans_scaling_n_time(df_km: pd.DataFrame, out_dir: Path, dpi: int) -> 
         ax = axes_flat[idx]
         g = sub[sub["n"] == n_val]
         seq_row = g[g["method"] == "seq"]
-        omp_df = g[g["method"] == "omp_local_det"].sort_values("threads")
+        omp_df = g[g["method"] == "omp"].sort_values("threads")
         threads = omp_df["threads"].to_numpy()
 
         draw_range_and_iqr(
@@ -615,7 +644,7 @@ def plot_kmeans_scaling_n_time(df_km: pd.DataFrame, out_dir: Path, dpi: int) -> 
             omp_df,
             color=PALETTE["blue"],
             marker="o",
-            label="omp_local_det (Median, IQR & Min–Max)",
+            label="OpenMP (Median, IQR & Min–Max)",
         )
 
         if not seq_row.empty:
@@ -633,7 +662,7 @@ def plot_kmeans_scaling_n_time(df_km: pd.DataFrame, out_dir: Path, dpi: int) -> 
 
         for _, row in omp_df.iterrows():
             t = int(row["threads"])
-            if t in (1, 4, 8, 12, 16):
+            if t in (1, 4, 8, 16, 24, 32):
                 val = float(row["compute_median_ms"])
                 ax.annotate(
                     f"{val:.0f}",
@@ -641,7 +670,7 @@ def plot_kmeans_scaling_n_time(df_km: pd.DataFrame, out_dir: Path, dpi: int) -> 
                     xytext=(0, 8),
                     textcoords="offset points",
                     ha="center",
-                    fontsize=8.0,
+                    fontsize=7.6,
                     color=PALETTE["slate"],
                     bbox={"boxstyle": "round,pad=0.14", "facecolor": "white", "edgecolor": "none", "alpha": 0.84},
                     zorder=6,
@@ -651,12 +680,14 @@ def plot_kmeans_scaling_n_time(df_km: pd.DataFrame, out_dir: Path, dpi: int) -> 
             float(omp_df["compute_max_ms"].max()),
             float(seq_row["compute_max_ms"].iloc[0]) if not seq_row.empty else 0.0,
         )
+        mark_hw_limit(ax, threads, show_label=(idx == 0))
         ax.set_title(f"N = {format_n(int(n_val))} điểm (D={int(g['d'].iloc[0])}, K={int(g['k'].iloc[0])})")
         ax.set_xlabel("Số luồng OpenMP (T)")
         ax.set_ylabel("Thời gian tính toán (ms)")
         ax.set_xticks(threads)
-        ax.set_ylim(bottom=0, top=max_y * 1.15)
-        ax.legend(loc="upper right", fontsize=8.0)
+        ax.tick_params(axis="x", labelsize=8.0)
+        ax.set_ylim(bottom=0, top=max_y * 1.16)
+        ax.legend(loc="upper right", fontsize=7.6)
 
     fig.suptitle(
         "Bài A2 (K-Means — Chủ đề 6): Thời gian tính toán theo quy mô N và số luồng (5 lần chạy, Median + IQR + Min–Max)",
@@ -672,7 +703,7 @@ def plot_kmeans_scaling_n_speedup_efficiency(
     df_km: pd.DataFrame, out_dir: Path, dpi: int
 ) -> Path:
     sub = df_km[
-        (df_km["experiment"] == "scaling_n") & (df_km["method"] == "omp_local_det")
+        (df_km["experiment"] == "scaling_n") & (df_km["method"] == "omp")
     ].copy()
     ns = sorted(sub["n"].unique())
     colors = [PALETTE["orange"], PALETTE["teal"], PALETTE["blue"]]
@@ -701,37 +732,41 @@ def plot_kmeans_scaling_n_speedup_efficiency(
     g_max = sub[sub["n"] == ns[-1]].sort_values("threads")
     for _, row in g_max.iterrows():
         t = int(row["threads"])
-        if t in (2, 4, 8, 12, 16):
+        if t in (2, 4, 8, 16, 24, 32):
             ax1.annotate(
                 f"{row['speedup']:.2f}×",
                 xy=(t, row["speedup"]),
                 xytext=(0, 7),
                 textcoords="offset points",
                 ha="center",
-                fontsize=8.3,
+                fontsize=8.0,
                 fontweight="semibold",
                 color=PALETTE["blue"],
             )
 
+    mark_hw_limit(ax1, threads, show_label=True)
     ax1.plot(threads, threads, color="#94a3b8", linestyle=":", linewidth=1.3, label="Tuyến tính lý tưởng ($S_p = p$)")
     ax1.set_title("Hệ số tăng tốc (Speedup) theo số luồng")
     ax1.set_xlabel("Số luồng OpenMP (T)")
     ax1.set_ylabel("Speedup ($T_{\\mathrm{seq}} / T_{\\mathrm{par}}$)")
     ax1.set_xticks(threads)
-    ax1.set_ylim(0, max(7.5, float(sub["speedup"].max()) * 1.25))
-    ax1.legend(loc="upper left")
+    ax1.tick_params(axis="x", labelsize=8.5)
+    ax1.set_ylim(0, max(7.5, float(sub["speedup"].max()) * 1.28))
+    ax1.legend(loc="upper left", fontsize=8.2)
 
+    mark_hw_limit(ax2, threads, show_label=True)
     ax2.axhline(100.0, color=PALETTE["red"], linestyle="--", linewidth=1.2, label="Lý tưởng (100%)")
     ax2.set_title("Hiệu suất song song (Efficiency) theo số luồng")
     ax2.set_xlabel("Số luồng OpenMP (T)")
     ax2.set_ylabel("Efficiency (%)")
     ax2.set_xticks(threads)
-    ax2.set_ylim(0, 110)
-    ax2.legend(loc="upper right")
+    ax2.tick_params(axis="x", labelsize=8.5)
+    ax2.set_ylim(0, 112)
+    ax2.legend(loc="upper right", fontsize=8.2)
 
     fig.suptitle(
-        "Bài A2 (K-Means, D = 8, K = 16, static): Speedup & Efficiency theo quy mô N (0 mismatches so với tuần tự)",
-        fontsize=12.0,
+        "Bài A2 (K-Means, D = 8, K = 16): Speedup & Efficiency — Điểm bão hòa & Vùng quá tải luồng (T > 16)",
+        fontsize=11.8,
         fontweight="bold",
         y=1.02,
     )
@@ -745,13 +780,13 @@ def plot_kmeans_phase_breakdown(df_km: pd.DataFrame, out_dir: Path, dpi: int) ->
     if not target_ns:
         target_ns = sorted(sub["n"].unique())[-2:]
 
-    fig, axes = plt.subplots(1, len(target_ns), figsize=(6.2 * len(target_ns), 4.9))
+    fig, axes = plt.subplots(1, len(target_ns), figsize=(6.8 * len(target_ns), 4.9))
     axes_flat = np.atleast_1d(axes).ravel()
 
     for ax, n_val in zip(axes_flat, target_ns):
         g = sub[sub["n"] == n_val]
         seq = g[g["method"] == "seq"]
-        omp = g[g["method"] == "omp_local_det"].sort_values("threads")
+        omp = g[g["method"] == "omp"].sort_values("threads")
         rows = pd.concat([seq, omp], ignore_index=True)
 
         x_labels = [
@@ -780,10 +815,10 @@ def plot_kmeans_phase_breakdown(df_km: pd.DataFrame, out_dir: Path, dpi: int) ->
             ax.text(
                 i,
                 tot + totals.max() * 0.015,
-                f"{tot:.0f} ms\n(Assign {pct:.0f}%)",
+                f"{tot:.0f}\n({pct:.0f}%)",
                 ha="center",
                 va="bottom",
-                fontsize=7.6,
+                fontsize=7.4,
             )
 
         ax.set_title(f"N = {format_n(int(n_val))}, D = 8, K = 16 (50 vòng lặp)")
@@ -804,225 +839,17 @@ def plot_kmeans_phase_breakdown(df_km: pd.DataFrame, out_dir: Path, dpi: int) ->
     return save_figure(fig, out_dir / "kmeans_phase_breakdown.png", dpi)
 
 
-def plot_kmeans_methods_contention(df_km: pd.DataFrame, out_dir: Path, dpi: int) -> Path:
-    sub = df_km[
-        (df_km["experiment"] == "method_schedule") & (df_km["schedule"] == "static")
-    ].copy()
-    methods = ["omp_local_det", "omp_critical", "omp_atomic"]
-    threads = sorted(sub[sub["method"].isin(methods)]["threads"].unique())
-    seq_med = float(sub[sub["method"] == "seq"]["compute_median_ms"].iloc[0])
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 5.0))
-    x = np.arange(len(threads))
-    width = 0.25
-
-    for idx, m in enumerate(methods):
-        g = sub[sub["method"] == m].set_index("threads").loc[threads].reset_index()
-        offset = (idx - 1) * width
-        color = METHOD_COLORS[m]
-        y_med = g["compute_median_ms"].to_numpy(dtype=float)
-        y_max = g["compute_max_ms"].to_numpy(dtype=float)
-        upd_med = g["update_median_ms"].to_numpy(dtype=float)
-
-        bars = ax1.bar(
-            x + offset,
-            y_med,
-            width=width * 0.92,
-            color=color,
-            alpha=0.88,
-            label=METHOD_LABELS[m],
-            yerr=minmax_yerr(g),
-            capsize=3.0,
-            error_kw={"elinewidth": 1.0, "ecolor": "#1e293b"},
-        )
-        # To dam rieng phan update_ms bang gach cheo de thay ro diem nghen atomic
-        ax1.bar(
-            x + offset,
-            upd_med,
-            width=width * 0.92,
-            color="none",
-            edgecolor="#0f172a",
-            hatch="///",
-            linewidth=0.6,
-            alpha=0.45,
-            label="Trong đó: pha Update (gạch chéo)" if idx == 0 else None,
-        )
-        for rect, val, top_v in zip(bars, y_med, y_max):
-            ax1.text(
-                rect.get_x() + rect.get_width() / 2.0,
-                max(val, top_v) + 70.0,
-                f"{val:.0f}",
-                ha="center",
-                va="bottom",
-                fontsize=7.4,
-            )
-
-        ax2.plot(
-            threads,
-            g["speedup"],
-            color=color,
-            marker="o",
-            linewidth=2.2,
-            markersize=6.3,
-            label=METHOD_LABELS[m],
-        )
-        for t, sp in zip(threads, g["speedup"]):
-            if t in (4, 8, 12, 16):
-                if m == "omp_atomic":
-                    dy = 8
-                elif m == "omp_critical":
-                    dy = -14 if t in (4, 8) else 9
-                else:  # omp_local_det
-                    dy = 9 if t in (4, 8) else -14
-                ax2.annotate(
-                    f"{sp:.2f}×",
-                    xy=(t, sp),
-                    xytext=(0, dy),
-                    textcoords="offset points",
-                    ha="center",
-                    fontsize=8.0,
-                    color=color,
-                    fontweight="semibold",
-                )
-
-    ax1.axhline(
-        seq_med,
-        color=PALETTE["slate"],
-        linestyle="--",
-        linewidth=1.5,
-        label=f"Tuần tự seq ({seq_med:.0f} ms)",
-    )
-    ax1.set_title("Tổng thời gian tính toán & phần pha Update (Median + Min–Max)")
-    ax1.set_xlabel("Số luồng OpenMP (T)")
-    ax1.set_ylabel("Thời gian tính toán (ms)")
-    ax1.set_xticks(x)
-    ax1.set_xticklabels([str(t) for t in threads])
-    ax1.set_ylim(0, float(sub["compute_max_ms"].max()) * 1.15)
-    ax1.legend(loc="upper right", fontsize=8.0)
-
-    ax2.axhline(1.0, color=PALETTE["slate"], linestyle="--", linewidth=1.2)
-    ax2.set_title("Hệ số tăng tốc (Speedup) của 3 phương án xử lý tranh chấp")
-    ax2.set_xlabel("Số luồng OpenMP (T)")
-    ax2.set_ylabel("Speedup ($T_{\\mathrm{seq}} / T_{\\mathrm{par}}$)")
-    ax2.set_xticks(threads)
-    ax2.set_ylim(0, float(sub["speedup"].max()) * 1.2)
-    ax2.legend(loc="upper left", fontsize=8.3)
-
-    fig.suptitle(
-        "Bài A2 (K-Means, N = 500k, D = 8, K = 16, static): So sánh tranh chấp ghi — local_det vs critical vs atomic",
-        fontsize=12.0,
-        fontweight="bold",
-        y=1.02,
-    )
-    fig.tight_layout()
-    return save_figure(fig, out_dir / "kmeans_methods_contention.png", dpi)
-
-
-def plot_kmeans_schedule_comparison(df_km: pd.DataFrame, out_dir: Path, dpi: int) -> Path:
-    sub = df_km[
-        (df_km["experiment"] == "method_schedule")
-        & (df_km["method"] == "omp_local_det")
-    ].copy()
-    scheds = ["static", "dynamic", "guided"]
-    threads = sorted(sub["threads"].unique())
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 5.0))
-    x = np.arange(len(threads))
-    width = 0.25
-
-    for idx, sc in enumerate(scheds):
-        g = sub[sub["schedule"] == sc].set_index("threads").loc[threads].reset_index()
-        offset = (idx - 1) * width
-        color = SCHED_COLORS[sc]
-        y_med = g["compute_median_ms"].to_numpy(dtype=float)
-        y_max = g["compute_max_ms"].to_numpy(dtype=float)
-
-        bars = ax1.bar(
-            x + offset,
-            y_med,
-            width=width * 0.92,
-            color=color,
-            alpha=0.88,
-            label=SCHED_LABELS[sc],
-            yerr=minmax_yerr(g),
-            capsize=3.0,
-            error_kw={"elinewidth": 1.0, "ecolor": "#1e293b"},
-        )
-        for rect, val, top_v in zip(bars, y_med, y_max):
-            ax1.text(
-                rect.get_x() + rect.get_width() / 2.0,
-                max(val, top_v) + 55.0,
-                f"{val:.0f}",
-                ha="center",
-                va="bottom",
-                fontsize=7.4,
-            )
-
-        ax2.plot(
-            threads,
-            g["speedup"],
-            color=color,
-            marker="o",
-            linewidth=2.2,
-            markersize=6.3,
-            label=SCHED_LABELS[sc],
-        )
-        for t, sp in zip(threads, g["speedup"]):
-            if t in (4, 8, 12, 16):
-                if sc == "dynamic":
-                    dy = 8
-                elif sc == "guided":
-                    dy = -14 if t == 8 else 8
-                else:  # static
-                    dy = 8 if t == 8 else -14
-                ax2.annotate(
-                    f"{sp:.2f}×",
-                    xy=(t, sp),
-                    xytext=(0, dy),
-                    textcoords="offset points",
-                    ha="center",
-                    fontsize=8.0,
-                    color=color,
-                    fontweight="semibold",
-                )
-
-    ax1.set_title("Thời gian tính toán (Median + Min–Max)")
-    ax1.set_xlabel("Số luồng OpenMP (T)")
-    ax1.set_ylabel("Thời gian tính toán (ms)")
-    ax1.set_xticks(x)
-    ax1.set_xticklabels([str(t) for t in threads])
-    ax1.set_ylim(0, float(sub["compute_max_ms"].max()) * 1.16)
-    ax1.legend(loc="upper right")
-
-    ax2.axhline(1.0, color=PALETTE["slate"], linestyle="--", linewidth=1.2)
-    ax2.set_title("Speedup trên CPU Hybrid 4P+8E")
-    ax2.set_xlabel("Số luồng OpenMP (T)")
-    ax2.set_ylabel("Speedup ($T_{\\mathrm{seq}} / T_{\\mathrm{par}}$)")
-    ax2.set_xticks(threads)
-    ax2.set_ylim(0, float(sub["speedup"].max()) * 1.18)
-    ax2.legend(loc="upper left")
-
-    fig.suptitle(
-        "Bài A2 (K-Means, N = 500k, D = 8, K = 16, omp_local_det): So sánh schedule(static / dynamic / guided)",
-        fontsize=12.0,
-        fontweight="bold",
-        y=1.02,
-    )
-    fig.tight_layout()
-    return save_figure(fig, out_dir / "kmeans_schedule_comparison.png", dpi)
-
-
 def plot_kmeans_scaling_dim_d(df_km: pd.DataFrame, out_dir: Path, dpi: int) -> Path:
     sub = df_km[df_km["experiment"] == "dim_d"].copy()
     ds = sorted(sub["d"].unique())
     colors = [PALETTE["orange"], PALETTE["teal"], PALETTE["blue"]]
     markers = ["s", "^", "o"]
-    threads = sorted(sub[sub["method"] == "omp_local_det"]["threads"].unique())
+    threads = sorted(sub[sub["method"] == "omp"]["threads"].unique())
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.8))
 
     for idx, d_val in enumerate(ds):
-        g = sub[(sub["d"] == d_val) & (sub["method"] == "omp_local_det")].sort_values("threads")
+        g = sub[(sub["d"] == d_val) & (sub["method"] == "omp")].sort_values("threads")
         c = colors[idx % len(colors)]
         m = markers[idx % len(markers)]
         lbl = f"D = {int(d_val)} chiều"
@@ -1031,41 +858,43 @@ def plot_kmeans_scaling_dim_d(df_km: pd.DataFrame, out_dir: Path, dpi: int) -> P
         ax2.plot(g["threads"], g["speedup"], color=c, marker=m, linewidth=2.1, markersize=6.2, label=lbl)
         for _, row in g.iterrows():
             t = int(row["threads"])
-            if t == threads[-1]:
+            if t in (16, threads[-1]):
                 if int(d_val) == int(ds[-1]):
-                    offset_xy = (-6, 8)
+                    offset_xy = (0, 8)
                 elif int(d_val) == int(ds[0]):
-                    offset_xy = (-6, -15)
+                    offset_xy = (0, -14)
                 else:
-                    offset_xy = (-6, -15)
+                    offset_xy = (0, 7 if t == 16 else -14)
                 ax2.annotate(
                     f"{row['speedup']:.2f}×",
                     xy=(t, row["speedup"]),
                     xytext=offset_xy,
                     textcoords="offset points",
                     ha="center",
-                    fontsize=8.2,
+                    fontsize=7.9,
                     fontweight="semibold",
                     color=c,
                 )
 
+    mark_hw_limit(ax1, threads, show_label=True)
     ax1.set_title("Thời gian tính toán theo số chiều D (Median + IQR + Min–Max)")
     ax1.set_xlabel("Số luồng OpenMP (T)")
     ax1.set_ylabel("Thời gian tính toán (ms)")
     ax1.set_xticks(threads)
     ax1.set_ylim(bottom=0)
-    ax1.legend(loc="upper right")
+    ax1.legend(loc="upper right", fontsize=8.3)
 
+    mark_hw_limit(ax2, threads, show_label=True)
     ax2.axhline(1.0, color=PALETTE["slate"], linestyle="--", linewidth=1.2)
     ax2.set_title("Speedup theo số chiều D (Mật độ tính toán tăng theo D)")
     ax2.set_xlabel("Số luồng OpenMP (T)")
     ax2.set_ylabel("Speedup ($T_{\\mathrm{seq}} / T_{\\mathrm{par}}$)")
     ax2.set_xticks(threads)
-    ax2.set_ylim(0, float(sub["speedup"].max()) * 1.18)
-    ax2.legend(loc="upper left")
+    ax2.set_ylim(0, float(sub["speedup"].max()) * 1.22)
+    ax2.legend(loc="upper left", fontsize=8.3)
 
     fig.suptitle(
-        "Bài A2 (K-Means, N = 500k, K = 16, omp_local_det): Khảo sát ảnh hưởng số chiều D ∈ {2, 8, 32}",
+        "Bài A2 (K-Means, N = 500k, K = 16, OpenMP): Khảo sát ảnh hưởng số chiều D ∈ {2, 8, 32}",
         fontsize=12.0,
         fontweight="bold",
         y=1.02,
@@ -1079,12 +908,12 @@ def plot_kmeans_scaling_clusters_k(df_km: pd.DataFrame, out_dir: Path, dpi: int)
     ks = sorted(sub["k"].unique())
     colors = [PALETTE["orange"], PALETTE["teal"], PALETTE["blue"]]
     markers = ["s", "^", "o"]
-    threads = sorted(sub[sub["method"] == "omp_local_det"]["threads"].unique())
+    threads = sorted(sub[sub["method"] == "omp"]["threads"].unique())
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.8))
 
     for idx, k_val in enumerate(ks):
-        g = sub[(sub["k"] == k_val) & (sub["method"] == "omp_local_det")].sort_values("threads")
+        g = sub[(sub["k"] == k_val) & (sub["method"] == "omp")].sort_values("threads")
         c = colors[idx % len(colors)]
         m = markers[idx % len(markers)]
         lbl = f"K = {int(k_val)} cụm"
@@ -1093,35 +922,38 @@ def plot_kmeans_scaling_clusters_k(df_km: pd.DataFrame, out_dir: Path, dpi: int)
         ax2.plot(g["threads"], g["speedup"], color=c, marker=m, linewidth=2.1, markersize=6.2, label=lbl)
         for _, row in g.iterrows():
             t = int(row["threads"])
-            if t == threads[-1]:
+            if t in (16, threads[-1]):
+                dy = 7 if int(k_val) != int(ks[0]) else -14
                 ax2.annotate(
                     f"{row['speedup']:.2f}×",
                     xy=(t, row["speedup"]),
-                    xytext=(-4, 7),
+                    xytext=(0, dy),
                     textcoords="offset points",
                     ha="center",
-                    fontsize=8.2,
+                    fontsize=7.9,
                     fontweight="semibold",
                     color=c,
                 )
 
+    mark_hw_limit(ax1, threads, show_label=True)
     ax1.set_title("Thời gian tính toán theo số cụm K (Median + IQR + Min–Max)")
     ax1.set_xlabel("Số luồng OpenMP (T)")
     ax1.set_ylabel("Thời gian tính toán (ms)")
     ax1.set_xticks(threads)
     ax1.set_ylim(bottom=0)
-    ax1.legend(loc="upper right")
+    ax1.legend(loc="upper right", fontsize=8.3)
 
+    mark_hw_limit(ax2, threads, show_label=True)
     ax2.axhline(1.0, color=PALETTE["slate"], linestyle="--", linewidth=1.2)
     ax2.set_title("Speedup theo số cụm K (Độ phức tạp O(N·K·D))")
     ax2.set_xlabel("Số luồng OpenMP (T)")
     ax2.set_ylabel("Speedup ($T_{\\mathrm{seq}} / T_{\\mathrm{par}}$)")
     ax2.set_xticks(threads)
-    ax2.set_ylim(0, float(sub["speedup"].max()) * 1.18)
-    ax2.legend(loc="upper left")
+    ax2.set_ylim(0, float(sub["speedup"].max()) * 1.22)
+    ax2.legend(loc="upper left", fontsize=8.3)
 
     fig.suptitle(
-        "Bài A2 (K-Means, N = 500k, D = 8, omp_local_det): Khảo sát ảnh hưởng số cụm K ∈ {8, 16, 64}",
+        "Bài A2 (K-Means, N = 500k, D = 8, OpenMP): Khảo sát ảnh hưởng số cụm K ∈ {8, 16, 64}",
         fontsize=12.0,
         fontweight="bold",
         y=1.02,
@@ -1145,9 +977,9 @@ def plot_kmeans_init_quality(
     # Sub-plot 1: Chat luong hoi tu Inertia (SSE) qua 5 seeds
     configs = [
         ("random", "seq", "Random\n(seq)"),
-        ("random", "omp_local_det", "Random\n(OMP 8T)"),
+        ("random", "omp", "Random\n(OMP 8T)"),
         ("kmeans++", "seq", "K-Means++\n(seq)"),
-        ("kmeans++", "omp_local_det", "K-Means++\n(OMP 8T)"),
+        ("kmeans++", "omp", "K-Means++\n(OMP 8T)"),
     ]
     box_colors = [PALETTE["orange"], "#f59e0b", PALETTE["blue"], PALETTE["teal"]]
 
@@ -1347,7 +1179,6 @@ def main() -> None:
             "k",
             "init_method",
             "method",
-            "schedule",
             "threads",
             "init_centroids_median_ms",
             "assign_median_ms",
@@ -1371,12 +1202,10 @@ def main() -> None:
         plot_dot_methods_comparison(df_dot, args.out_dir, args.dpi),
         plot_dot_schedule_comparison(df_dot, args.out_dir, args.dpi),
         plot_dot_time_breakdown(df_dot, args.out_dir, args.dpi),
-        # Bai A2: K-Means — Chu de 6 (8 bieu do)
+        # Bai A2: K-Means — Chu de 6 (6 bieu do)
         plot_kmeans_scaling_n_time(df_km, args.out_dir, args.dpi),
         plot_kmeans_scaling_n_speedup_efficiency(df_km, args.out_dir, args.dpi),
         plot_kmeans_phase_breakdown(df_km, args.out_dir, args.dpi),
-        plot_kmeans_methods_contention(df_km, args.out_dir, args.dpi),
-        plot_kmeans_schedule_comparison(df_km, args.out_dir, args.dpi),
         plot_kmeans_scaling_dim_d(df_km, args.out_dir, args.dpi),
         plot_kmeans_scaling_clusters_k(df_km, args.out_dir, args.dpi),
         plot_kmeans_init_quality(df_km, df_km_runs, args.out_dir, args.dpi),
