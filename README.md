@@ -19,6 +19,7 @@ Kho lưu trữ mã nguồn, bộ kiểm thử, dữ liệu thực nghiệm và b
 ├── scripts/           # Script build, chạy test, chạy benchmark & vẽ biểu đồ từ CSV
 ├── results/           # Thông tin môi trường, bảng CSV kết quả thô/tổng hợp & biểu đồ 300 DPI
 ├── report/            # Mã nguồn LaTeX (main.tex, content/*.tex, references.bib) & bản PDF báo cáo
+├── slides/            # Slide trình bày báo cáo (dot-product.pdf, slides_KMeans.pdf)
 ├── AI_USAGE.md        # Khai báo minh bạch việc sử dụng AI (Mục B.2)
 └── CONTRIBUTIONS.md   # Phân công và đóng góp của từng thành viên
 ```

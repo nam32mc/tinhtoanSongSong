@@ -465,8 +465,8 @@ def plot_dot_methods_comparison(df_dot: pd.DataFrame, out_dir: Path, dpi: int) -
     ax1.set_ylabel("Thời gian tính toán (ms, thang log)")
     ax1.set_xticks(x)
     ax1.set_xticklabels([str(t) for t in threads])
-    ax1.set_ylim(top=float(sub["compute_max_ms"].max()) * 2.2)
-    ax1.legend(loc="upper left", fontsize=8.3)
+    ax1.set_ylim(top=float(sub["compute_max_ms"].max()) * 14.0)
+    ax1.legend(loc="upper center", ncol=2, fontsize=8.1, framealpha=0.92)
 
     ax2.axhline(1.0, color=PALETTE["slate"], linestyle="--", linewidth=1.2, label="Baseline tuần tự (1.0×)")
     ax2.set_title("Hệ số tăng tốc (Speedup) theo phương án đồng bộ")
@@ -474,8 +474,8 @@ def plot_dot_methods_comparison(df_dot: pd.DataFrame, out_dir: Path, dpi: int) -
     ax2.set_ylabel("Speedup ($T_{\\mathrm{seq}} / T_{\\mathrm{par}}$)")
     ax2.set_xticks(x)
     ax2.set_xticklabels([str(t) for t in threads])
-    ax2.set_ylim(0, float(sub["speedup"].max()) * 1.18)
-    ax2.legend(loc="upper left", fontsize=8.3)
+    ax2.set_ylim(0, float(sub["speedup"].max()) * 1.32)
+    ax2.legend(loc="upper center", ncol=2, fontsize=8.1, framealpha=0.92)
 
     fig.suptitle(
         f"Bài A1 (Dot Product, N = {format_n(n_val)}, static): So sánh reduction, local_padded (64B) và atomic",

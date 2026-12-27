@@ -3,7 +3,7 @@
 \usepackage[utf8]{vietnam}
 \usepackage[T5]{fontenc}
 \usepackage{indentfirst}
-\usepackage[left=3.0cm, right=2.0cm, top=2.2cm, bottom=2.2cm]{geometry}
+\usepackage[left=3.0cm, right=2.0cm, top=2.4cm, bottom=2.4cm]{geometry}
 \usepackage{amsmath, amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs}
@@ -16,29 +16,30 @@
 \usetikzlibrary{calc}
 \usepackage[hidelinks]{hyperref}
 
+\captionsetup{font=small, labelfont=bf}
+\renewcommand{\lstlistingname}{Đoạn mã}
+
 \lstset{
   basicstyle=\ttfamily\footnotesize,
-  keywordstyle=\color{blue!70!black}\bfseries,
-  commentstyle=\color{green!45!black}\itshape,
-  stringstyle=\color{red!60!black},
-  backgroundcolor=\color{gray!8},
+  keywordstyle=\color{blue!65!black}\bfseries,
+  commentstyle=\color{green!40!black}\itshape,
+  stringstyle=\color{red!55!black},
+  backgroundcolor=\color{gray!7},
   frame=single,
-  rulecolor=\color{gray!35},
+  rulecolor=\color{gray!30},
   breaklines=true,
   showstringspaces=false,
   tabsize=4,
   numbers=left,
   numberstyle=\tiny\color{gray},
-  xleftmargin=1.5em,
+  xleftmargin=1.6em,
   framexleftmargin=1.2em
 }
 
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\small\textit{Đồ án Lập trình Tính toán Song song (2026-1)}}
-\fancyhead[R]{\small\textit{Nhóm 21 — K-Means Song song}}
 \fancyfoot[C]{\thepage}
-\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrulewidth}{0pt}
 
 \begin{document}
 
@@ -47,102 +48,122 @@
 % ============================================================================
 \begin{titlepage}
   \thispagestyle{empty}
-  \newgeometry{top=2cm, bottom=2cm, left=2.5cm, right=2.5cm}
+  \newgeometry{top=2.2cm, bottom=2.2cm, left=2.5cm, right=2.5cm}
 
   \begin{tikzpicture}[remember picture, overlay]
-    \draw[line width=2.5pt]
-      ($(current page.north west) + (1.8cm,-1.8cm)$)
+    \draw[color=blue!55!black, line width=1.8pt]
+      ($(current page.north west) + (2.0cm,-2.0cm)$)
       rectangle
-      ($(current page.south east) + (-1.8cm,1.8cm)$);
-    \draw[line width=1.0pt]
-      ($(current page.north west) + (1.95cm,-1.95cm)$)
+      ($(current page.south east) + (-2.0cm,2.0cm)$);
+    \draw[color=black!75, line width=0.6pt]
+      ($(current page.north west) + (1.75cm,-1.75cm)$)
       rectangle
-      ($(current page.south east) + (-1.95cm,1.95cm)$);
+      ($(current page.south east) + (-1.75cm,1.75cm)$);
   \end{tikzpicture}
 
   \begin{center}
-    {\fontsize{14pt}{16pt}\selectfont \textbf{ĐẠI HỌC BÁCH KHOA HÀ NỘI}}\\
-    {\fontsize{14pt}{16pt}\selectfont \textbf{KHOA TOÁN -- TIN}}
-
-    \vspace{1.2cm}
-    \includegraphics[width=0.18\textwidth]{images/hust.jpg}
-    \vspace{1.2cm}
-
-    {\fontsize{20pt}{24pt}\selectfont \textbf{BÁO CÁO ĐỒ ÁN MÔN HỌC}}\\
-    \vspace{0.3cm}
-    {\fontsize{14pt}{18pt}\selectfont \textbf{LẬP TRÌNH TÍNH TOÁN SONG SONG (2026-1)}}
-
-    \vspace{1.2cm}
-    {\fontsize{16pt}{22pt}\selectfont \textbf{BÀI CHUNG A1: TÍCH VÔ HƯỚNG HAI VECTOR}}\\
+    {\fontsize{14pt}{18pt}\selectfont \textbf{ĐẠI HỌC BÁCH KHOA HÀ NỘI}}\\
     \vspace{0.2cm}
-    {\fontsize{16pt}{22pt}\selectfont \textbf{BÀI RIÊNG A2 (CHỦ ĐỀ 6): PHÂN CỤM K-MEANS SONG SONG BẰNG OPENMP}}
+    {\fontsize{13pt}{16pt}\selectfont \textbf{KHOA TOÁN -- TIN}}
+
+    \vspace{1.2cm}
+    \includegraphics[width=0.17\textwidth]{images/hust.jpg}
+    \vspace{1.4cm}
+
+    {\fontsize{18pt}{22pt}\selectfont \textbf{BÁO CÁO CUỐI KỲ}}\\
+    \vspace{0.5cm}
+    {\fontsize{15pt}{21pt}\selectfont \textbf{Chủ đề: Phân cụm K-means song song bằng OpenMP}}\\
+    \vspace{0.4cm}
+    {\fontsize{12pt}{16pt}\selectfont Học phần: Lập trình tính toán song song }
   \end{center}
 
-  \vspace{1.5cm}
+  \vspace{1.8cm}
   \noindent\hspace{1.8cm}
-  \begin{tabular}{l l}
-    \textbf{Giảng viên hướng dẫn:} & \textbf{TS. Vũ Thành Nam} \\[6pt]
-    \textbf{Nhóm thực hiện:}       & \textbf{Nhóm 21} \\[6pt]
-    \textbf{Thành viên 1 (TV1):}   & \textbf{Trần Sơn Nam -- 20237370} \\[4pt]
-    \textbf{Thành viên 2 (TV2):}   & \textbf{Đỗ Hoàng Lịch -- [MSSV TV2]} \\
+  \begin{tabular}{@{}l@{\hspace{1.0cm}}l@{}}
+    \textbf{Giảng viên hướng dẫn:} & TS. Vũ Thành Nam \\[8pt]
+    \textbf{Tác giả:}              & Nhóm 21 \\[8pt]
+    \textbf{Sinh viên thực hiện:}  & Đỗ Hoàng Lịch -- 20237352 \\[5pt]
+                                   & Trần Sơn Nam -- 20237370 \\
   \end{tabular}
 
   \vfill
   \begin{center}
-    {\fontsize{13pt}{16pt}\selectfont \textbf{HÀ NỘI -- 2026}}
+    {\fontsize{12pt}{15pt}\selectfont Hà Nội, 12/2026}
   \end{center}
   \restoregeometry
 \end{titlepage}
 
 % ============================================================================
-% MỤC LỤC & DANH MỤC
+% LỜI NÓI ĐẦU & MỤC LỤC
 % ============================================================================
 \pagenumbering{roman}
+\chapter*{Lời nói đầu}
+\addcontentsline{toc}{chapter}{Lời nói đầu}
+
+Với sự phổ biến của bộ xử lý đa nhân, việc khai thác đồng thời nhiều luồng thực thi là hướng tiếp cận thiết thực để giảm thời gian xử lý khi tập dữ liệu đạt quy mô hàng triệu phần tử. Dù vậy, hiệu quả tăng tốc trong thực tế không chỉ phụ thuộc vào số nhân CPU mà còn chịu chi phối bởi băng thông bộ nhớ, chi phí đồng bộ khi nhiều luồng ghi chung dữ liệu và tỷ phần các công đoạn vẫn chạy tuần tự.
+
+Báo cáo này tổng hợp kết quả thực hiện đồ án học phần \textit{Lập trình tính toán song song (2026-1)} của Nhóm 21 trên nền tảng C++17 và OpenMP với hai nội dung:
+\begin{itemize}
+  \item \textbf{Bài chung A1 (Tính tích vô hướng hai vector):} khảo sát một phép toán có cường độ tính toán thấp (0{,}125 FLOP/byte), đối chiếu ba cơ chế tổng hợp kết quả (\texttt{reduction}, \texttt{local\_padded} căn chỉnh 64 byte và \texttt{atomic}) cùng ba chiến lược lập lịch (\texttt{static}, \texttt{dynamic}, \texttt{guided}) trên quy mô đến $10^8$ phần tử.
+  \item \textbf{Bài riêng A2 --- Chủ đề 6 (Phân cụm K-means song song):} cài đặt thuật toán K-means đa chiều dạng tuần tự và song song OpenMP (gồm song song hóa bước tính khoảng cách trong \texttt{K-Means++}, pha gán cụm dùng \texttt{reduction} và pha cập nhật tâm dùng tích lũy cục bộ kết hợp \texttt{critical}), sau đó đo đạc theo số điểm, số chiều, số cụm, phương pháp khởi tạo và số luồng mở rộng tới 32 luồng để quan sát điểm bão hòa lẫn quá tải luồng.
+\end{itemize}
+
+Nội dung báo cáo được trình bày qua năm chương: Chương 1 tóm lược các khái niệm nền về lập trình song song OpenMP và phương pháp đánh giá hiệu năng; Chương 2 trình bày thiết kế, cài đặt, kiểm thử và phân tích kết quả bài tích vô hướng; Chương 3 đi sâu vào thuật toán K-means, thiết kế PCAM và kiểm chứng tính đúng đắn; Chương 4 phân tích số liệu thực nghiệm K-means và điểm nghẽn từng pha; Chương 5 tổng kết kết quả đạt được, các hạn chế hiện có và hướng mở rộng.
+
+Nhóm xin gửi lời cảm ơn tới \textbf{TS. Vũ Thành Nam} đã hướng dẫn, góp ý về kịch bản thực nghiệm và cách trình bày trong suốt quá trình làm đồ án. Do thời gian có hạn, báo cáo khó tránh khỏi thiếu sót và nhóm rất mong nhận được nhận xét của thầy.
+
+\vspace{0.6cm}
+\begin{flushright}
+  \textit{Nhóm 21}
+\end{flushright}
+
+\clearpage
 \tableofcontents
 \clearpage
 \listoffigures
+\clearpage
 \listoftables
 \clearpage
 
 % ============================================================================
-% MỞ ĐẦU & PHÂN CÔNG
+% NỘI DUNG CHÍNH (5 CHƯƠNG)
 % ============================================================================
 \pagenumbering{arabic}
-\chapter*{Lời mở đầu}
-\addcontentsline{toc}{chapter}{Lời mở đầu}
-
-Báo cáo này trình bày kết quả thiết kế, cài đặt, kiểm chứng và đánh giá hiệu năng hai bài toán song song hóa trên mô hình bộ nhớ chia sẻ bằng OpenMP trong khuôn khổ môn học \textit{Lập trình Tính toán Song song (2026-1)}:
-\begin{itemize}
-  \item \textbf{Chương 1 --- Bài chung A1:} Tính tích vô hướng hai vector (\textit{Dot Product}), khảo sát đặc trưng nghẽn băng thông bộ nhớ (\textit{Memory-Bound}), đối chiếu các cơ chế đồng bộ (\texttt{reduction}, \texttt{local\_padded}, \texttt{atomic}) và các chiến lược lập lịch (\texttt{static}, \texttt{dynamic}, \texttt{guided}).
-  \item \textbf{Chương 2 --- Bài riêng A2 (Chủ đề 6):} Song song hóa thuật toán phân cụm \textbf{K-Means} đa chiều bằng OpenMP (song song hóa K-Means++, Pha Gán cụm và xử lý tranh chấp dữ liệu ở Pha Cập nhật tâm bằng tích lũy cục bộ kết hợp \texttt{critical}), kiểm chứng 0 sai lệch nhãn và đánh giá hiệu năng trên 4 trục thí nghiệm ($N$, $D$, $K$ và chất lượng khởi tạo).
-  \item \textbf{Kết luận và hướng phát triển:} Tổng hợp kết quả thực đo, bài học rút ra về lập trình song song và các hướng mở rộng.
-\end{itemize}
-
-\begin{table}[htbp]
-  \centering
-  \caption{Bảng phân công công việc của nhóm}
-  \begin{tabular}{clll}
-    \toprule
-    Vai trò & Họ và tên & MSSV & Nội dung đảm nhận \\
-    \midrule
-    TV1 & Trần Sơn Nam & 20237370 & Khung dự án, \texttt{timer\_stats.hpp}, A1 tuần tự, A2 OpenMP \& benchmark/test, Chương 2 \\
-    TV2 & Đỗ Hoàng Lịch & [MSSV TV2] & A1 OpenMP \& benchmark/test, A2 dữ liệu \& tuần tự, vẽ biểu đồ, Chương 1 \& Kết luận \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-% ============================================================================
-% NỘI DUNG CHÍNH
-% ============================================================================
-\input{content/chuong1_dot_product}
-\input{content/chuong2_kmeans}
-\input{content/ketluan}
+\input{content/chuong1_cosolythuyet}
+\input{content/chuong2_dot_product}
+\input{content/chuong3_kmeans_thuat_toan}
+\input{content/chuong4_kmeans_thuc_nghiem}
+\input{content/chuong5_ketluan}
 
 % ============================================================================
 % TÀI LIỆU THAM KHẢO
 % ============================================================================
+\clearpage
 \bibliographystyle{plain}
 \addcontentsline{toc}{chapter}{Tài liệu tham khảo}
 \bibliography{references}
+
+% ============================================================================
+% PHÂN CÔNG CÔNG VIỆC NHÓM
+% ============================================================================
+\clearpage
+\chapter*{Phân công công việc nhóm}
+\addcontentsline{toc}{chapter}{Phân công công việc nhóm}
+
+\begin{table}[htbp]
+  \centering
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{|c|l|c|p{8.2cm}|}
+    \hline
+    \textbf{STT} & \textbf{Họ và tên} & \textbf{MSSV} & \textbf{Công việc đảm nhận} \\
+    \hline
+    1 & Đỗ Hoàng Lịch & 20237352 &
+      Thiết kế PCAM bài A1, cài đặt tích vô hướng OpenMP (\texttt{reduction}, \texttt{local\_padded}, \texttt{atomic}), bộ kiểm thử A1, cài đặt dữ liệu và K-means tuần tự (\texttt{Random}, \texttt{K-Means++}), viết script vẽ biểu đồ từ CSV, viết Chương 1, Chương 2 và Kết luận. \\
+    \hline
+    2 & Trần Sơn Nam & 20237370 &
+      Xây dựng khung dự án và thư viện đo thời gian/thống kê (\texttt{timer\_stats.hpp}), cài đặt A1 tuần tự, thiết kế PCAM và cài đặt K-means OpenMP, bộ kiểm thử và benchmark A2, chạy thực nghiệm đo đạc, viết Chương 3, Chương 4 và tổng hợp báo cáo. \\
+    \hline
+  \end{tabular}
+\end{table}
 
 \end{document}

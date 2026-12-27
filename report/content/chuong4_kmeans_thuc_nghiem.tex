@@ -1,0 +1,227 @@
+\chapter{Thực nghiệm và đánh giá K-means}
+\label{ch:kmeans_exp}
+
+\section{Môi trường và phương pháp đo}
+\label{sec:kmeans_env}
+
+Toàn bộ thí nghiệm trong đồ án được thực hiện trên cùng một máy tính cá nhân có cấu hình phần cứng và phần mềm ghi nhận tại Bảng~\ref{tab:env_config}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Cấu hình phần cứng và phần mềm của môi trường thực nghiệm}
+  \label{tab:env_config}
+  \begin{tabular}{ll}
+    \toprule
+    Thuộc tính & Thông số thực tế \\
+    \midrule
+    CPU & 12th Gen Intel Core i5-12500H (kiến trúc lai Alder Lake) \\
+    Lõi vật lý / luồng logic & 12 lõi (4 P-cores + 8 E-cores) / 16 luồng logic \\
+    Bộ nhớ đệm L3 & 18~MB \\
+    RAM & 31,74~GB \\
+    Hệ điều hành & Windows 11 (64-bit, 10.0.26200) \\
+    Trình biên dịch & MinGW-W64 \texttt{g++ 13.2.0} (OpenMP 4.5 / \texttt{libgomp}) \\
+    Cờ biên dịch & \texttt{-std=c++17 -O3 -fopenmp -Wall -Wextra} \\
+    Python & Python 3.13.13 (\texttt{numpy}, \texttt{pandas}, \texttt{matplotlib}) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Trong mỗi cấu hình benchmark K-means (\texttt{src/kmeans/main.cpp}), chương trình sinh trực tiếp bộ dữ liệu Gaussian trong RAM (\texttt{io\_ms} được tách riêng), chạy 1 lượt làm nóng rồi đo 5 lượt chính thức (\texttt{max\_iters = 50}, \texttt{seed = 42}). Thời gian tính toán thuần \texttt{compute\_ms} được tách thành ba thành phần: khởi tạo tâm (\texttt{init\_centroids\_ms}), pha gán cụm (\texttt{assign\_ms}) và pha cập nhật tâm (\texttt{update\_ms}). Mức tăng tốc và hiệu suất tính trên trung vị của \texttt{compute\_ms} so với bản tuần tự trên cùng cấu hình. Bảng~\ref{tab:kmeans_matrix} tóm tắt ba kịch bản đo thực nghiệm.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ma trận các kịch bản thực nghiệm K-means (\texttt{max\_iters = 50}, 5 lượt đo mỗi cấu hình)}
+  \label{tab:kmeans_matrix}
+  \begin{tabular}{lp{4.2cm}p{6.2cm}}
+    \toprule
+    Kịch bản & Yếu tố thay đổi & Điều kiện cố định và đối chiếu \\
+    \midrule
+    1. Số điểm \& luồng & $N \in \{100\text{k}, 500\text{k}, 2\text{M}\}$; $T \in \{1, 2, 4, 8, 12, 16, 24, 32\}$ & $D = 8$, $K = 16$, \texttt{K-Means++}, có mốc \texttt{seq} ở từng cỡ $N$ \\
+    2. Số chiều $D$ \& số cụm $K$ & Quét $D \in \{2, 8, 32\}$ và quét $K \in \{8, 16, 64\}$; $T \in \{1, 4, 8, 16, 32\}$ & $N = 500\text{k}$, \texttt{K-Means++} (cố định $K = 16$ khi quét $D$; cố định $D = 8$ khi quét $K$) \\
+    3. Khởi tạo \& hội tụ & \texttt{Random} vs \texttt{K-Means++} qua 5 seeds $\{42, 101, 202, 303, 404\}$ & $N = 500\text{k}$, $D = 8$, $K = 16$, so sánh \texttt{seq} và \texttt{omp} 8 luồng \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Kịch bản 1: Thay đổi số điểm và số luồng}
+\label{sec:kmeans_exp_n}
+
+Bảng~\ref{tab:kmeans_scaling_n}, Hình~\ref{fig:kmeans_scaling_time} và Hình~\ref{fig:kmeans_scaling_speedup} ghi nhận kết quả khi tăng đồng thời số điểm $N \in \{100\text{k}, 500\text{k}, 2\text{M}\}$ và số luồng từ 1 đến 32 ($D = 8$, $K = 16$, \texttt{K-Means++}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Hiệu năng K-means theo số điểm $N$ và số luồng $T \in \{1 \dots 32\}$ ($D = 8$, $K = 16$, \texttt{K-Means++}, 5 lượt đo)}
+  \label{tab:kmeans_scaling_n}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{rlrrrrrrrr}
+    \toprule
+    $N$ & Phiên bản & Luồng & Trung vị (ms) & Min--Max (ms) & IQR (ms) & Std (ms) & $S_p$ & $E_p$ (\%) & Lệch nhãn \\
+    \midrule
+    100k & \texttt{seq} & 1 & 157,62 & 152,26--192,44 & 2,63 & 16,32 & 1,00 & 100,0 & 0 \\
+    100k & \texttt{omp} & 1 & 172,17 & 165,43--225,18 & 9,20 & 24,48 & 0,92 & 91,6 & 0 \\
+    100k & \texttt{omp} & 2 & 97,99 & 93,14--119,71 & 9,42 & 10,59 & 1,61 & 80,4 & 0 \\
+    100k & \texttt{omp} & 4 & 99,26 & 75,04--103,01 & 14,11 & 11,84 & 1,59 & 39,7 & 0 \\
+    100k & \texttt{omp} & 8 & 69,14 & 68,52--73,54 & 1,90 & 2,07 & 2,28 & 28,5 & 0 \\
+    100k & \texttt{omp} & 12 & \textbf{56,86} & 54,23--63,55 & 5,79 & 3,97 & \textbf{2,77} & 23,1 & 0 \\
+    100k & \texttt{omp} & 16 & 65,86 & 64,75--66,09 & 0,57 & 0,55 & 2,39 & 15,0 & 0 \\
+    100k & \texttt{omp} & 24 & 66,23 & 63,52--72,87 & 5,61 & 3,99 & 2,38 & 9,9 & 0 \\
+    100k & \texttt{omp} & 32 & 70,36 & 68,69--72,63 & 3,07 & 1,79 & 2,24 & 7,0 & 0 \\
+    \midrule
+    500k & \texttt{seq} & 1 & 2639,86 & 2612,61--2661,41 & 34,90 & 21,60 & 1,00 & 100,0 & 0 \\
+    500k & \texttt{omp} & 1 & 2721,13 & 2693,49--2755,42 & 36,88 & 26,03 & 0,97 & 97,0 & 0 \\
+    500k & \texttt{omp} & 2 & 1406,38 & 1399,66--1434,91 & 8,84 & 13,75 & 1,88 & 93,9 & 0 \\
+    500k & \texttt{omp} & 4 & 755,54 & 742,73--804,42 & 26,73 & 24,89 & 3,49 & 87,4 & 0 \\
+    500k & \texttt{omp} & 8 & 430,64 & 416,50--444,67 & 18,73 & 12,04 & 6,13 & 76,6 & 0 \\
+    500k & \texttt{omp} & 12 & 389,26 & 338,48--404,27 & 41,10 & 28,45 & 6,78 & 56,5 & 0 \\
+    500k & \texttt{omp} & 16 & \textbf{345,18} & 338,74--354,04 & 13,19 & 7,16 & \textbf{7,65} & 47,8 & 0 \\
+    500k & \texttt{omp} & 24 & 377,82 & 336,82--383,09 & 20,14 & 19,30 & 6,99 & 29,1 & 0 \\
+    500k & \texttt{omp} & 32 & 355,61 & 341,66--381,36 & 20,46 & 16,05 & 7,42 & 23,2 & 0 \\
+    \midrule
+    2M & \texttt{seq} & 1 & 10315,84 & 10274,78--10373,79 & 38,27 & 39,70 & 1,00 & 100,0 & 0 \\
+    2M & \texttt{omp} & 1 & 10862,84 & 10812,96--11080,17 & 108,01 & 108,16 & 0,95 & 95,0 & 0 \\
+    2M & \texttt{omp} & 2 & 5582,96 & 5526,29--5624,47 & 41,31 & 37,80 & 1,85 & 92,4 & 0 \\
+    2M & \texttt{omp} & 4 & 2882,17 & 2872,85--2903,14 & 9,80 & 11,50 & 3,58 & 89,5 & 0 \\
+    2M & \texttt{omp} & 8 & 1626,81 & 1611,71--1645,78 & 28,13 & 15,71 & 6,34 & 79,3 & 0 \\
+    2M & \texttt{omp} & 12 & 1439,32 & 1325,87--1471,75 & 92,53 & 63,30 & 7,17 & 59,7 & 0 \\
+    2M & \texttt{omp} & 16 & \textbf{1306,53} & 1291,99--1435,07 & 89,43 & 64,12 & \textbf{7,90} & 49,4 & 0 \\
+    2M & \texttt{omp} & 24 & 1349,80 & 1306,15--1621,43 & 218,58 & 143,86 & 7,64 & 31,8 & 0 \\
+    2M & \texttt{omp} & 32 & 1434,53 & 1321,61--1534,69 & 105,78 & 85,40 & 7,19 & 22,5 & 0 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_scaling_n_time.png}
+  \caption{Thời gian tính toán của K-means (trung vị, IQR và Min--Max) theo số điểm $N \in \{100\text{k}, 500\text{k}, 2\text{M}\}$ và số luồng ($1 \dots 32$).}
+  \label{fig:kmeans_scaling_time}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_scaling_n_speedup_efficiency.png}
+  \caption{Mức tăng tốc và hiệu suất song song của K-means theo quy mô $N$, thể hiện điểm bão hòa tại 12--16 luồng và vùng quá tải luồng ($T > 16$).}
+  \label{fig:kmeans_scaling_speedup}
+\end{figure}
+
+Tại quy mô nhỏ $N = 100\text{k}$ (hội tụ sau 30 vòng), mỗi vòng lặp có khối lượng tính toán nhỏ nên chi phí điều phối luồng và vùng găng chiếm tỷ trọng lớn; mức tăng tốc đạt đỉnh sớm ở 12 luồng ($56{,}86$~ms, $S_{12} = 2{,}77$) rồi giảm dần khi tăng lên 16, 24 và 32 luồng.
+
+Ở hai quy mô lớn hơn $N = 500\text{k}$ và $N = 2\text{M}$ (đều chạy 50 vòng), mức tăng tốc cải thiện đều theo số luồng và đạt hiệu suất gần tuyến tính trên 4 P-cores ($E_4 = 87{,}4\%$ ở $500\text{k}$ và $89{,}5\%$ ở $2\text{M}$). Cả hai quy mô cùng đạt đỉnh ngay tại ngưỡng 16 luồng logic của CPU: $S_{16} = 7{,}65$ tại $N = 500\text{k}$ ($2639{,}86 \to 345{,}18$~ms) và $S_{16} = 7{,}90$ tại $N = 2\text{M}$ ($10{,}32\text{ s} \to 1{,}31\text{ s}$).
+
+Khi tiếp tục tăng số luồng vượt ngưỡng phần cứng lên 24 và 32 (\textit{Thread Oversubscription}), hiệu năng suy giảm rõ rệt trên cả ba quy mô. Tại $N = 2\text{M}$, mức tăng tốc giảm liên tiếp từ $7{,}90$ (16T) xuống $7{,}64$ (24T, kèm IQR vọt từ $89{,}43$~ms lên $218{,}58$~ms) và $7{,}19$ (32T), kéo hiệu suất xuống còn $22{,}5\%$. Tại $N = 100\text{k}$, thời gian pha cập nhật tâm tăng hơn gấp đôi từ $13{,}92$~ms (12T) lên $28{,}28$~ms (32T) do 32 luồng phải cấp phát 32 bộ mảng cục bộ và xếp hàng vào \texttt{critical} 32 lần ở mỗi vòng lặp.
+
+\section{Kịch bản 2: Ảnh hưởng của số chiều $D$ và số cụm $K$}
+\label{sec:kmeans_exp_dk}
+
+Bảng~\ref{tab:kmeans_d_k}, Hình~\ref{fig:kmeans_dim_d} và Hình~\ref{fig:kmeans_clusters_k} trình bày kết quả khi thay đổi lần lượt số chiều $D \in \{2, 8, 32\}$ và số cụm $K \in \{8, 16, 64\}$ tại $N = 500\text{k}$ (50 vòng lặp, $T \in \{1, 4, 8, 16, 32\}$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ảnh hưởng của số chiều $D$ và số cụm $K$ tới thời gian và mức tăng tốc K-means ($N = 500\text{k}$, \texttt{K-Means++}, 5 lượt đo)}
+  \label{tab:kmeans_d_k}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llrrrrrrrr}
+    \toprule
+    Kịch bản & Cấu hình & \texttt{seq} (ms) & 4T (ms) & 8T (ms) & 16T (ms) & 32T (ms) & $S_8$ & $S_{16}$ & $S_{32}$ \\
+    \midrule
+    Số chiều $D$ & $D = 2,\; K = 16$ & 1101,85 & 317,07 & 191,21 & \textbf{187,21} & 193,87 & 5,76 & \textbf{5,89} & 5,68 \\
+    ($N = 500\text{k}$) & $D = 8,\; K = 16$ & 2586,86 & 752,91 & 482,16 & 401,70 & \textbf{376,55} & 5,37 & 6,44 & \textbf{6,87} \\
+    & $D = 32,\; K = 16$ & 8472,34 & 2255,40 & 1253,10 & \textbf{1058,65} & 1159,70 & 6,76 & \textbf{8,00} & 7,31 \\
+    \midrule
+    Số cụm $K$ & $K = 8,\; D = 8$ & 1418,38 & 444,86 & 305,57 & 259,20 & \textbf{254,81} & 4,64 & 5,47 & \textbf{5,57} \\
+    ($N = 500\text{k}$) & $K = 16,\; D = 8$ & 2687,71 & 740,38 & 417,82 & 373,31 & \textbf{365,57} & 6,43 & 7,20 & \textbf{7,35} \\
+    & $K = 64,\; D = 8$ & 9591,63 & 2641,05 & 1408,00 & 1009,56 & \textbf{926,85} & 6,81 & 9,50 & \textbf{10,35} \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_scaling_dim_d.png}
+  \caption{Thời gian tính toán và mức tăng tốc của K-means khi tăng số chiều $D \in \{2, 8, 32\}$ ($N = 500\text{k}$, $K = 16$).}
+  \label{fig:kmeans_dim_d}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_scaling_clusters_k.png}
+  \caption{Thời gian tính toán và mức tăng tốc của K-means khi tăng số cụm $K \in \{8, 16, 64\}$ ($N = 500\text{k}$, $D = 8$).}
+  \label{fig:kmeans_clusters_k}
+\end{figure}
+
+Khi tăng số chiều $D$ từ 2 lên 8 rồi 32 tại mốc 16 luồng, mức tăng tốc tăng đều từ $5{,}89$ lên $6{,}44$ và đạt $8{,}00$ ($E_{16} = 50{,}0\%$). Tuy nhiên khi đẩy sang 32 luồng, cấu hình $D = 32$ giảm tốc rõ rệt từ $1058{,}65$~ms lên $1159{,}70$~ms ($S_{32} = 7{,}31$) vì kích thước mảng cục bộ \texttt{local\_sums} tỷ lệ với $K \cdot D$ làm tăng áp lực bộ nhớ đệm và chi phí gộp trong \texttt{critical}.
+
+Khi tăng số cụm $K$ từ 8 lên 16 và 64, khối lượng tính toán ở pha gán cụm tăng mạnh theo $O(N \cdot K \cdot D)$ trong khi dung lượng mảng dữ liệu $X$ giữ nguyên. Tại $K = 8$ và $K = 16$, đường tăng tốc gần như phẳng từ 16 sang 32 luồng ($5{,}47 \to 5{,}57$ và $7{,}20 \to 7{,}35$), còn hiệu suất giảm một nửa. Riêng tại $K = 64$, mức tăng tốc tăng từ $9{,}50$ (16T) lên $10{,}35$ (32T, $9591{,}63 \to 926{,}85$~ms). Hiện tượng này xảy ra trên CPU kiến trúc lai 4~P-cores + 8~E-cores: khi chia tĩnh mặc định thành 32 đoạn nhỏ thay vì 16 đoạn lớn, hệ điều hành có thể luân chuyển nhiều đoạn hơn qua các P-core nhanh thay vì để một đoạn lớn bị giữ lâu trên E-core chậm. Dù vậy, ngay ở $K = 64$, pha cập nhật tâm vẫn chậm đi từ $77{,}21$~ms (16T) lên $94{,}56$~ms (32T) và hiệu suất chung vẫn giảm mạnh từ $59{,}4\%$ xuống $32{,}3\%$.
+
+\section{Kịch bản 3: So sánh phương pháp khởi tạo Random và K-Means++}
+\label{sec:kmeans_exp_init}
+
+Thí nghiệm đánh giá ảnh hưởng của cách khởi tạo tâm qua năm hạt giống độc lập $\{42, 101, 202, 303, 404\}$ trên tập $N = 500\text{k}$, $D = 8$, $K = 16$ cụm tách biệt (Bảng~\ref{tab:kmeans_init} và Hình~\ref{fig:kmeans_init}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{So sánh khởi tạo \texttt{Random} và \texttt{K-Means++} qua 5 seeds ($N = 500\text{k}$, $D = 8$, $K = 16$)}
+  \label{tab:kmeans_init}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llrrrrrrr}
+    \toprule
+    Khởi tạo & Phiên bản & Luồng & \texttt{init} (ms) & \texttt{assign} (ms) & \texttt{update} (ms) & \texttt{compute} (ms) & $S_p$ & Trung vị SSE ($\times 10^6$) \\
+    \midrule
+    \texttt{random} & \texttt{seq} & 1 & 1,23 & 2346,80 & 176,76 & 2527,00 & 1,00 & 87,66 \\
+    \texttt{random} & \texttt{omp} & 8 & 0,62 & 323,84 & 69,99 & 395,42 & 6,39 & 87,66 \\
+    \midrule
+    \texttt{kmeans++} & \texttt{seq} & 1 & 84,85 & 2369,39 & 176,27 & 2628,11 & 1,00 & \textbf{34,38} \\
+    \texttt{kmeans++} & \texttt{omp} & 8 & 24,22 & 322,60 & 72,00 & 418,80 & 6,28 & \textbf{34,38} \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_init_quality.png}
+  \caption{So sánh phân bố Inertia/SSE qua 5 seeds và thời gian tách pha giữa \texttt{Random} và \texttt{K-Means++} ở bản tuần tự và OpenMP 8 luồng.}
+  \label{fig:kmeans_init}
+\end{figure}
+
+Về chất lượng phân cụm, \texttt{K-Means++} kéo trung vị SSE từ $87{,}66 \times 10^6$ (\texttt{Random}) xuống còn $34{,}38 \times 10^6$ (thấp hơn khoảng $2{,}55$ lần) và cho kết quả giống nhau giữa bản tuần tự với bản OpenMP (0 điểm lệch nhãn). Về chi phí khởi tạo, \texttt{K-Means++} tuần tự tốn $84{,}85$~ms so với $1{,}23$~ms của \texttt{Random}; khi song song hóa bước tính khoảng cách $D(\mathbf{x}_i)^2$ trên 8 luồng, thời gian khởi tạo giảm xuống còn $24{,}22$~ms (tăng tốc $3{,}50$ lần). Nhờ đó, tổng thời gian tính của \texttt{K-Means++} 8 luồng ($418{,}80$~ms, $S_8 = 6{,}28$) chỉ chênh lệch khoảng $23{,}4$~ms so với \texttt{Random} ($395{,}42$~ms, $S_8 = 6{,}39$) trong khi cải thiện mạnh chất lượng hội tụ.
+
+\section{Phân tích điểm nghẽn hiệu năng}
+\label{sec:kmeans_bottleneck}
+
+Hình~\ref{fig:kmeans_phase} và Bảng~\ref{tab:kmeans_phase_ratio} phân rã thời gian từng pha của K-means tại $N = 2\text{M}$, $D = 8$, $K = 16$ theo số luồng $T \in \{1, 2, 4, 8, 12, 16, 24, 32\}$.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Phân rã thời gian và tỷ trọng các pha của K-means tại $N = 2\text{M}$, $D = 8$, $K = 16$ (ms)}
+  \label{tab:kmeans_phase_ratio}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llrrrrrrr}
+    \toprule
+    Phiên bản & Luồng & \texttt{init} & \texttt{assign} & \texttt{update} & \texttt{compute} & \% \texttt{assign} & \% \texttt{update} & \texttt{io\_ms} \\
+    \midrule
+    \texttt{seq} & 1 & 359,58 & 9136,03 & 790,30 & 10315,84 & 88,6\% & 7,7\% & 831,70 \\
+    \texttt{omp} & 4 & 155,51 & 2425,84 & 315,14 & 2882,17 & 84,2\% & 10,9\% & 831,70 \\
+    \texttt{omp} & 8 & 108,78 & 1254,96 & 264,07 & 1626,81 & 77,1\% & 16,2\% & 831,70 \\
+    \texttt{omp} & 16 & 102,90 & 947,07 & 263,37 & 1306,53 & 72,5\% & 20,2\% & 831,70 \\
+    \texttt{omp} & 32 & 114,11 & 1034,64 & 293,02 & 1434,53 & 72,1\% & 20,4\% & 831,70 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/kmeans_phase_breakdown.png}
+  \caption{Phân rã thời gian ba pha (Khởi tạo K-Means++, Gán cụm, Cập nhật tâm) của K-means tại $N = 500\text{k}$ và $N = 2\text{M}$ theo số luồng ($1 \dots 32$).}
+  \label{fig:kmeans_phase}
+\end{figure}
+
+Số liệu tách pha cho thấy sự dịch chuyển rõ rệt của điểm nghẽn khi tăng số luồng:
+\begin{enumerate}
+  \item \textbf{Pha cập nhật tâm và khởi tạo mở rộng kém hơn pha gán cụm:} Ở bản tuần tự $N = 2\text{M}$, pha gán cụm chiếm $88{,}6\%$ thời gian tính toán và đạt mức tăng tốc $9{,}65$ lần tại 16 luồng ($9136{,}03 \to 947{,}07$~ms). Trong khi đó, pha cập nhật tâm chỉ đạt $3{,}00$ lần ($790{,}30 \to 263{,}37$~ms) và K-Means++ đạt $3{,}49$ lần ($359{,}58 \to 102{,}90$~ms). Kết quả là tỷ trọng pha cập nhật tăng từ $7{,}7\%$ lên $20{,}2\%$, kéo mức tăng tốc chung xuống còn $7{,}90$ lần.
+  \item \textbf{Chi phí cấp phát mảng cục bộ và vùng găng khi quá tải luồng:} Trong cài đặt hiện tại, \texttt{local\_sums} và \texttt{local\_counts} được cấp phát bên trong vùng \texttt{\#pragma omp parallel} ở mỗi vòng \texttt{iter}. Khi đẩy lên 32 luồng trên phần cứng 16 luồng logic, cả ba pha đều chậm ngược trở lại (\texttt{assign}: $947{,}07 \to 1034{,}64$~ms; \texttt{update}: $263{,}37 \to 293{,}02$~ms; \texttt{init}: $102{,}90 \to 114{,}11$~ms) do chi phí chuyển ngữ cảnh và xếp hàng vào \texttt{critical}.
+  \item \textbf{Phần sinh dữ liệu ngoài vòng lặp (\texttt{io\_ms}):} Nếu tính cả thời gian sinh dữ liệu tuần tự \texttt{io\_ms} $= 831{,}70$~ms vào tổng thời gian chương trình ($11152{,}68 \to 2144{,}74$~ms ở 16T), mức tăng tốc toàn tiến trình giảm từ $7{,}90$ xuống còn $5{,}20$ lần, phù hợp với nhận định của định luật Amdahl.
+\end{enumerate}

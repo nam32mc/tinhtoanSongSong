@@ -4,7 +4,7 @@
 | Vai trò | Họ và tên | MSSV | Tài khoản GitHub | Tỷ lệ đóng góp |
 | :---: | :--- | :---: | :--- | :---: |
 | **TV1** | Trần Sơn Nam | 20237370 | `nam32mc` | 50% |
-| **TV2** | Đỗ Hoàng Lịch | *(cập nhật MSSV)* | *(cập nhật username)* | 50% |
+| **TV2** | Đỗ Hoàng Lịch | 20237352 | `Calendar` | 50% |
 
 ## 2. Phân công theo module & tệp nguồn
 - **TV1 (Trần Sơn Nam):**

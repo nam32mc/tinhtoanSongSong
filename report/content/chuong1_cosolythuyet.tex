@@ -1,0 +1,60 @@
+\chapter{Cơ sở lý thuyết}
+\label{ch:theory}
+
+\section{Quy trình thiết kế song song PCAM}
+\label{sec:pcam_theory}
+
+Trên máy tính đa nhân dùng bộ nhớ chia sẻ, mọi luồng cùng đọc và ghi trên chung một không gian địa chỉ RAM. Điểm thuận lợi của kiến trúc này là không phát sinh chi phí truyền tin qua mạng, nhưng việc chia công việc giữa các luồng phải xét kỹ quan hệ đọc -- ghi dữ liệu để vừa bảo đảm kết quả đúng, vừa tận dụng tốt bộ nhớ đệm của từng nhân.
+
+Đồ án sử dụng phương pháp thiết kế bốn bước \textbf{PCAM} của Ian Foster~\cite{foster1995designing} làm khung phân tích chung cho cả hai bài toán:
+\begin{enumerate}
+  \item \textbf{Phân rã (Partitioning):} chia nhỏ bài toán theo miền dữ liệu (từng phần tử vector ở Bài A1, từng điểm dữ liệu ở Bài A2) để tách rõ phần tính độc lập và phần phải tổng hợp.
+  \item \textbf{Giao tiếp và đồng bộ (Communication):} xác định những biến dùng chung cần đồng bộ khi nhiều luồng cùng ghi (biến tổng tích vô hướng, mảng tổng tọa độ và số điểm mỗi cụm trong K-means).
+  \item \textbf{Gộp tác vụ (Agglomeration):} gom nhiều tác vụ nhỏ liên tiếp thành từng khối dữ liệu lớn hơn để giảm chi phí điều phối vòng lặp và tăng tỷ lệ trúng bộ nhớ đệm.
+  \item \textbf{Ánh xạ phần cứng (Mapping):} gán các khối công việc cho $T$ luồng OpenMP trên phần cứng thực tế (CPU lai 12 nhân / 16 luồng logic), đồng thời khảo sát cả mức $T > 16$ để quan sát tác động của quá tải luồng.
+\end{enumerate}
+
+\section{Lập trình đa luồng với OpenMP}
+\label{sec:openmp_theory}
+
+OpenMP là giao diện lập trình song song trên bộ nhớ chia sẻ cho C/C++~\cite{openmp2021spec, chapman2008using}, hoạt động theo mô hình \textbf{Fork--Join}: chương trình chạy tuần tự trên luồng chính, tách thành nhóm $T$ luồng khi vào vùng \texttt{\#pragma omp parallel} và đồng bộ hợp nhất lại khi ra khỏi vùng song song. Các chỉ thị và hàm được nhóm sử dụng trực tiếp trong mã nguồn gồm:
+\begin{itemize}
+  \item \texttt{\#pragma omp parallel for num\_threads(T)}: mở vùng song song với $T$ luồng và chia tự động các lượt lặp của vòng \texttt{for}.
+  \item \texttt{schedule(static)}, \texttt{schedule(dynamic, chunk)}, \texttt{schedule(guided)}: chọn cách chia khối lặp tĩnh (chi phí điều phối thấp, phù hợp tải đều) hoặc động/giảm dần (hỗ trợ cân bằng tải nhưng tốn chi phí hàng đợi).
+  \item \texttt{reduction(+:var)}: cấp bản sao riêng cho từng luồng rồi tự gộp tổng vào biến đích ở cuối vòng lặp; dùng trong tích vô hướng, tính khoảng cách K-Means++ và tính Inertia của K-means.
+  \item \texttt{\#pragma omp atomic} và \texttt{\#pragma omp critical}: bảo vệ truy cập ghi đồng thời vào bộ nhớ chung (\texttt{atomic} cho một phép cập nhật đơn lẻ; \texttt{critical} cho một khối lệnh gộp mảng cục bộ).
+  \item \texttt{nowait} và \texttt{omp\_get\_thread\_num()}: bỏ rào đồng bộ thừa khi mỗi luồng ghi vào ô riêng theo mã luồng \texttt{tid} trong phương án \texttt{omp\_local\_padded}.
+\end{itemize}
+
+\section{Tranh chấp dữ liệu và chia sẻ giả}
+\label{sec:contention_theory}
+
+Hai vấn đề phổ biến nhất khi viết chương trình OpenMP là \textbf{tranh chấp dữ liệu (Data Race)} và \textbf{chia sẻ giả (False Sharing)}~\cite{pacheco2020introduction}:
+\begin{itemize}
+  \item \textbf{Tranh chấp dữ liệu:} phát sinh khi nhiều luồng cùng cập nhật một ô nhớ mà không có đồng bộ (ví dụ cộng trực tiếp vào \texttt{new\_centroids} và \texttt{counts} trong K-means), khiến kết quả bị mất mát và sai lệch không xác định. Nếu khắc phục bằng cách đặt \texttt{atomic} hoặc \texttt{critical} ngay trong vòng lặp $N$ phần tử thì chương trình đúng nhưng tốc độ giảm rất mạnh do các nhân phải chờ nhau. Cách xử lý hiệu quả hơn là để mỗi luồng cộng dồn trên vùng nhớ cục bộ rồi mới gộp một lần sau vòng lặp.
+  \item \textbf{Chia sẻ giả (False Sharing):} CPU quản lý bộ nhớ đệm theo từng dòng kích thước 64~byte (8 số \texttt{double}). Khi các luồng ghi vào các biến riêng nhưng nằm liền nhau trên cùng một dòng 64~byte, giao thức nhất quán cache liên tục vô hiệu hóa dòng đó giữa các nhân. Trong Bài A1, nhóm dùng \texttt{struct alignas(64) PaddedDouble} để ép phần tử tổng riêng của mỗi luồng nằm trên một dòng cache độc lập.
+\end{itemize}
+
+\section{Phương pháp đo đạc và đánh giá hiệu năng}
+\label{sec:metrics_theory}
+
+\subsection{Đo thời gian tách phạm vi và thống kê bền vững}
+Tất cả các mốc thời gian được đo bằng \texttt{std::chrono::steady\_clock} (đơn vị ms) trong \texttt{src/common/timer\_stats.hpp}, có gọi \texttt{do\_not\_optimize} để trình biên dịch không lược bỏ phép tính khi bật \texttt{-O3}. Trước mỗi cấu hình đều có 1 lượt chạy làm nóng (\textit{warm-up}), sau đó lặp đo $R = 7$ lần (Bài A1) hoặc $R = 5$ lần (Bài A2). Thời gian sinh dữ liệu được tách riêng khỏi thời gian tính toán để phản ánh đúng hiệu quả song song hóa của thuật toán.
+
+Để giảm ảnh hưởng của nhiễu hệ điều hành, báo cáo dùng \textbf{trung vị (Median)} làm giá trị đại diện kèm khoảng tứ phân vị ($\text{IQR} = Q_3 - Q_1$), khoảng \textbf{Min--Max} và độ lệch chuẩn (\textbf{Std}). Mức tăng tốc $S_p$ và hiệu suất $E_p$ tại $p$ luồng được xác định theo trung vị thời gian bản tuần tự $\widetilde{T}_{\text{seq}}$:
+\begin{equation}
+  S_p = \frac{\widetilde{T}_{\text{seq}}}{\widetilde{T}_{\text{par}}(p)}, \qquad
+  E_p = \frac{S_p}{p}.
+  \label{eq:speedup_eff}
+\end{equation}
+
+\subsection{Định luật Amdahl và giới hạn băng thông bộ nhớ}
+Theo định luật Amdahl~\cite{amdahl1967validity}, nếu tỷ phần thời gian bắt buộc chạy tuần tự của chương trình là $f \in [0, 1]$ thì mức tăng tốc tối đa với $p$ luồng bị chặn trên bởi:
+\begin{equation}
+  S_{\max}(p) = \frac{1}{f + (1 - f)/p} \le \frac{1}{f}.
+  \label{eq:amdahl}
+\end{equation}
+
+Bên cạnh phần tuần tự, mô hình Roofline~\cite{williams2009roofline} chỉ ra rằng giới hạn tốc độ còn phụ thuộc vào \textbf{cường độ tính toán} (số phép tính dấu phẩy động trên mỗi byte đọc/ghi RAM) và khả năng tận dụng \textbf{vector hóa SIMD} (thực hiện cùng một phép toán trên nhiều phần tử dữ liệu đồng thời trong một thanh ghi rộng như AVX2). Các bài toán có cường độ thấp như tích vô hướng ($0{,}125$~FLOP/byte) nhanh chóng chạm trần băng thông RAM (\textit{Memory-Bound}), trong khi các bài toán tái sử dụng dữ liệu nhiều lần như pha gán cụm của K-means đạt mức tăng tốc cao hơn đáng kể khi tăng số nhân CPU.
+
+Ngoài ra, trên các bộ xử lý kiến trúc lai hiện đại (kết hợp nhân hiệu năng cao P-core và nhân tiết kiệm điện E-core), khi số luồng phần mềm OpenMP vượt quá số luồng logic phần cứng sẽ phát sinh hiện tượng \textbf{quá tải luồng (Thread Oversubscription)}: nhiều luồng phải chia sẻ cùng một nhân thông qua chuyển ngữ cảnh (\textit{context switching}) của hệ điều hành, làm tăng độ biến động thời gian đo (IQR) và chi phí đồng bộ mà không tăng thêm năng lực tính toán hay băng thông bộ nhớ.

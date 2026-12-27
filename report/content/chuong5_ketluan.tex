@@ -1,0 +1,35 @@
+\chapter{Kết luận và hướng phát triển}
+\label{ch:conclusion}
+
+\section{Kết quả đạt được}
+\label{sec:conc_results}
+
+Trong đồ án học phần \textit{Lập trình tính toán song song (2026-1)}, nhóm đã hoàn thiện quy trình từ thiết kế PCAM, cài đặt C++17 + OpenMP, xây dựng bộ kiểm thử tự động đến đo đạc thống kê và phân tích hiệu năng trên CPU kiến trúc lai Intel Core i5-12500H (12 lõi vật lý / 16 luồng logic, 31{,}74~GB RAM, \texttt{g++ 13.2.0 -O3 -fopenmp}) cho cả hai bài toán:
+\begin{itemize}
+  \item \textbf{Tính đúng đắn:} Cả bốn tệp thực thi biên dịch sạch không cảnh báo với \texttt{-Wall -Wextra}. Toàn bộ bộ kiểm thử tự động đều đạt: 59/59 ca kiểm tra cho Bài A1 (sai số tương đối thực đo trên tới $N = 10^8$ luôn $\le 2 \times 10^{-12} \ll 10^{-9}$) và 25/25 ca kiểm tra cho Bài A2 (0 điểm lệch nhãn và \texttt{inertia\_rel\_diff = 0} trên toàn bộ 67 cấu hình benchmark).
+  \item \textbf{Bài chung A1 (Tích vô hướng hai vector):} Thực nghiệm khẳng định đặc trưng giới hạn băng thông bộ nhớ ($I = 0{,}125$~FLOP/byte). Tại $N = 100\text{M}$ ($1{,}6$~GB), \texttt{omp\_reduction} với \texttt{schedule(static)} bão hòa sớm quanh 8--16 luồng với mức tăng tốc $2{,}75$--$3{,}01$ lần ($137{,}15 \to 46{,}91$~ms ở 16T). Tại $N = 50\text{M}$, \texttt{omp\_reduction} đạt $22{,}76$~ms ($S_{16} = 2{,}77$), nhanh hơn \texttt{omp\_atomic} ($3488{,}07$~ms, $S_{16} = 0{,}02$) trên 153 lần; \texttt{omp\_local\_padded} căn chỉnh 64~byte đạt hiệu năng tương đương và giữ thứ tự cộng xác định.
+  \item \textbf{Bài riêng A2 (K-means song song --- Chủ đề 6):} Nhờ cường độ tính toán $O(N \cdot K \cdot D)$ cao hơn, phiên bản OpenMP đạt đỉnh tăng tốc ngay tại ngưỡng phần cứng 16 luồng là $7{,}65$ lần ở $N = 500\text{k}$ ($345{,}18$~ms) và $7{,}90$ lần ở $N = 2\text{M}$ ($10{,}32\text{ s} \to 1{,}31\text{ s}$), đạt $8{,}00$ lần ở $D = 32$ và tới $9{,}50$--$10{,}35$ lần khi tăng $K = 64$. Việc mở rộng đo lên 24--32 luồng minh họa rõ hiện tượng quá tải luồng khi hiệu năng tụt ngược và hiệu suất giảm sâu.
+  \item \textbf{Khởi tạo tâm và chất lượng hội tụ:} Qua năm hạt giống độc lập, \texttt{K-Means++} giảm trung vị Inertia/SSE từ $87{,}66 \times 10^6$ xuống $34{,}38 \times 10^6$ (tốt hơn khoảng $2{,}55$ lần so với \texttt{Random}), trong khi song song hóa bước tính khoảng cách rút ngắn thời gian khởi tạo $3{,}50$ lần ở 8 luồng ($84{,}85 \to 24{,}22$~ms).
+\end{itemize}
+
+\section{Ưu điểm và hạn chế}
+\label{sec:conc_pros_cons}
+
+Về ưu điểm, mã nguồn được tổ chức gọn, dùng mảng phẳng liên tiếp $N \times D$, xử lý an toàn các trường hợp biên (cụm rỗng, dữ liệu trùng nhau) và giải quyết tranh chấp dữ liệu ở pha cập nhật tâm K-means bằng tích lũy cục bộ kết hợp \texttt{critical} dễ đọc, dễ bảo trì. Quy trình đo đạc áp dụng warm-up, lặp đo 5--7 lần, báo cáo trung vị kèm IQR/Min--Max và tách riêng thời gian từng pha, giúp nhận diện rõ tác động của định luật Amdahl.
+
+Bên cạnh đó, đồ án vẫn còn một số hạn chế:
+\begin{itemize}
+  \item \textbf{Cấp phát bộ đệm cục bộ trong vòng lặp K-means:} Hai mảng \texttt{local\_sums} và \texttt{local\_counts} hiện được cấp phát mới ở mỗi vòng lặp Lloyd; khi tăng số luồng lên 24--32 và tăng $D$, chi phí cấp phát và gộp qua \texttt{critical} góp phần làm chậm pha cập nhật tâm.
+  \item \textbf{Chưa kiểm soát ghim luồng và đo bộ đếm phần cứng:} Trên CPU kiến trúc lai 4~P-cores + 8~E-cores, hệ điều hành tự điều phối luồng giữa hai loại nhân nên một số cấu hình cỡ nhỏ (như $N = 1\text{M}$ ở A1 hay $N = 100\text{k}$ ở A2) còn dao động IQR đáng kể; nhóm cũng chưa dùng công cụ đo phần cứng để định lượng tỷ lệ trượt cache hay băng thông RAM tức thời.
+  \item \textbf{Phạm vi dữ liệu thử nghiệm:} Các thí nghiệm quy mô lớn chủ yếu sử dụng dữ liệu tổng hợp phân bố Gaussian trong RAM, chưa khảo sát thêm trên các bộ dữ liệu thực tế có phân bố cụm lệch mạnh.
+\end{itemize}
+
+\section{Hướng phát triển}
+\label{sec:conc_future}
+
+Để khắc phục các hạn chế trên, đồ án có thể mở rộng theo ba hướng:
+\begin{enumerate}
+  \item \textbf{Tái sử dụng bộ đệm và chống chia sẻ giả trong K-means:} Cấp phát mảng tích lũy cục bộ một lần bên ngoài vòng lặp \texttt{iter} với bước nhảy căn chỉnh 64~byte, thay bước gộp \texttt{critical} bằng gộp song song theo cụm/tọa độ, đồng thời thử nghiệm bố cục \textit{Structure of Arrays} (SoA) kết hợp \texttt{\#pragma omp simd}.
+  \item \textbf{Giảm phép tính khoảng cách thừa:} Áp dụng bất đẳng thức tam giác (thuật toán Elkan hoặc Hamerly K-means) để bỏ qua các phép tính khoảng cách không cần thiết khi các tâm cụm ít dịch chuyển ở những vòng lặp cuối.
+  \item \textbf{Mở rộng sang GPU và tính toán phân tán:} Triển khai K-means trên GPU (CUDA hoặc OpenMP target offload) và mô hình lai MPI + OpenMP cho các tập dữ liệu lớn hơn dung lượng RAM của một máy đơn.
+\end{enumerate}

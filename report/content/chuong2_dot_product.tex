@@ -1,0 +1,272 @@
+\chapter{Bài toán tích vô hướng hai vector}
+\label{ch:dot_product}
+
+\section{Phát biểu bài toán và thiết kế PCAM}
+\label{sec:dot_problem_pcam}
+
+Cho hai vector số thực độ chính xác kép (\texttt{double}, 64-bit theo chuẩn IEEE~754~\cite{ieee754_2019}) $\mathbf{a}, \mathbf{b} \in \mathbb{R}^N$. Tích vô hướng của hai vector được định nghĩa là:
+\begin{equation}
+  S = \mathbf{a} \cdot \mathbf{b} = \sum_{i=0}^{N-1} a_i b_i,
+  \label{eq:dot_def}
+\end{equation}
+với quy ước $S = 0$ khi $N = 0$. Phép tính này thực hiện $N$ phép nhân và $N - 1$ phép cộng ($\approx 2N$ FLOPs), đồng thời phải đọc tuần tự $2N$ phần tử \texttt{double} tương đương $16N$~bytes. Do đó, cường độ tính toán của bài toán là:
+\begin{equation}
+  I = \frac{2N\text{ FLOPs}}{16N\text{ bytes}} = 0{,}125\text{ FLOP/byte}.
+  \label{eq:dot_ai}
+\end{equation}
+
+Với $N = 10^8$, hai vector chiếm $1{,}6$~GB, lớn gấp gần 90 lần dung lượng bộ nhớ đệm L3 (18~MB) của CPU Intel Core i5-12500H. Cường độ tính toán thấp khiến bài toán mang đặc trưng giới hạn băng thông bộ nhớ (\textit{Memory-Bound})~\cite{williams2009roofline}: khi dữ liệu vượt quá L3 Cache, tốc độ thực thi bị khống chế bởi băng thông đọc RAM nhiều hơn là năng lực tính toán của các nhân CPU.
+
+Thiết kế song song theo bốn bước PCAM~\cite{foster1995designing} (chi tiết lưu tại \texttt{docs/pcam\_dot\_product.md}) gồm:
+\begin{itemize}
+  \item \textbf{Phân hoạch:} mỗi phép nhân $a_i b_i$ chỉ đọc hai phần tử cùng chỉ số nên độc lập hoàn toàn. Miền chỉ số $[0, N - 1]$ được chia thành $N$ tác vụ cơ sở $T_i$.
+  \item \textbf{Giao tiếp:} hai vector đầu vào chỉ đọc; phối hợp chỉ phát sinh ở bước cộng dồn $p_i = a_i b_i$ vào tổng chung $S$. Nhóm cài đặt và đối chiếu ba cơ chế đồng bộ: \texttt{omp\_reduction} (OpenMP tự gộp bằng cây rút gọn $O(\log T)$), \texttt{omp\_local\_padded} (mỗi luồng cộng vào biến cục bộ, ghi một lần vào mảng riêng căn chỉnh \texttt{alignas(64)} để tránh false sharing rồi luồng chính cộng gộp theo thứ tự cố định), và \texttt{omp\_atomic} (cộng trực tiếp vào biến chung để đo chi phí tranh chấp).
+  \item \textbf{Gom tác vụ:} gộp các chỉ số liên tiếp thành khối giao cho từng luồng để tận dụng bộ nạp trước phần cứng và vector hóa SIMD. Mặc định dùng \texttt{schedule(static)} chia $T$ đoạn liên tiếp cỡ $\lceil N/T \rceil$; ngoài ra khảo sát đối chứng \texttt{schedule(dynamic, 4096)} và \texttt{schedule(guided)}.
+  \item \textbf{Ánh xạ:} chạy thực nghiệm trên CPU kiến trúc lai Intel Core i5-12500H (12 nhân vật lý gồm 4~P-cores + 8~E-cores, 16 luồng logic) với dãy số luồng $T \in \{1, 2, 4, 8, 12, 16, 24, 32\}$ để quan sát cả vùng dưới ngưỡng, điểm bão hòa quanh 8--16 luồng và vùng quá tải luồng ($T = 24, 32$).
+\end{itemize}
+
+\section{Cài đặt chương trình}
+\label{sec:dot_impl}
+
+Mã nguồn bài A1 nằm trong thư mục \texttt{src/dot\_product/}, gồm:
+\begin{itemize}
+  \item \texttt{dot\_product.hpp}: định nghĩa các kiểu cấu hình \texttt{DotMethod}, \texttt{OmpSched} và khai báo giao diện hàm.
+  \item \texttt{dot\_product\_seq.cpp}: cài đặt hàm tuần tự \texttt{dot\_product\_seq}, hàm đọc dữ liệu mẫu từ CSV (\texttt{load\_vectors\_csv}) và hàm sinh hai vector ngẫu nhiên phân bố đều trên $[-1, 1]$ bằng \texttt{std::mt19937\_64} với \texttt{seed = 42} để tái lập kết quả.
+  \item \texttt{dot\_product\_omp.cpp}: cài đặt ba biến thể song song \texttt{omp\_reduction}, \texttt{omp\_local\_padded} và \texttt{omp\_atomic}, mỗi biến thể hỗ trợ đủ ba chiến lược lập lịch \texttt{static}, \texttt{dynamic} và \texttt{guided}.
+  \item \texttt{main.cpp}: chạy kịch bản đo hiệu năng với 1 lượt làm nóng và $R = 7$ lượt đo chính thức cho mỗi cấu hình, tách riêng thời gian khởi tạo dữ liệu (\texttt{init\_ms}) và thời gian tính tích vô hướng (\texttt{compute\_ms}), xuất kết quả ra \texttt{results/dot\_product\_runs.csv} và \texttt{results/dot\_product\_summary.csv}.
+\end{itemize}
+
+Đoạn mã~\ref{lst:dot_impl} trích phần cài đặt chính của hàm tuần tự và ba cơ chế đồng bộ OpenMP (với nhánh \texttt{schedule(static)}).
+
+\begin{lstlisting}[language=C++, caption={Cài đặt bản tuần tự và ba cơ chế đồng bộ OpenMP trong \texttt{src/dot\_product/}}, label={lst:dot_impl}]
+double dot_product_seq(const std::vector<double>& a,
+                       const std::vector<double>& b) {
+    double sum = 0.0;
+    const std::size_t n = a.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        sum += a[i] * b[i];
+    }
+    return sum;
+}
+
+// 1. Reduction: OpenMP tu tao ban sao cuc bo va gop cuoi vong lap
+double dot_omp_reduction(const std::vector<double>& a,
+                         const std::vector<double>& b, int num_threads) {
+    const std::size_t n = a.size();
+    double sum = 0.0;
+    #pragma omp parallel for num_threads(num_threads) schedule(static) reduction(+:sum)
+    for (std::size_t i = 0; i < n; ++i) {
+        sum += a[i] * b[i];
+    }
+    return sum;
+}
+
+// 2. Local padded: can chinh 64 byte chong False Sharing
+struct alignas(64) PaddedDouble { double value = 0.0; };
+
+double dot_omp_local_padded(const std::vector<double>& a,
+                            const std::vector<double>& b, int num_threads) {
+    const std::size_t n = a.size();
+    std::vector<PaddedDouble> partial(static_cast<std::size_t>(num_threads));
+    #pragma omp parallel num_threads(num_threads)
+    {
+        const int tid = omp_get_thread_num();
+        double local_sum = 0.0;
+        #pragma omp for schedule(static) nowait
+        for (std::size_t i = 0; i < n; ++i) {
+            local_sum += a[i] * b[i];
+        }
+        partial[static_cast<std::size_t>(tid)].value = local_sum;
+    }
+    double total = 0.0;
+    for (int t = 0; t < num_threads; ++t) total += partial[t].value;
+    return total;
+}
+
+// 3. Atomic: cong truc tiep vao bien chung de do chi phi tranh chap
+double dot_omp_atomic(const std::vector<double>& a,
+                      const std::vector<double>& b, int num_threads) {
+    const std::size_t n = a.size();
+    double sum = 0.0;
+    #pragma omp parallel for num_threads(num_threads) schedule(static)
+    for (std::size_t i = 0; i < n; ++i) {
+        const double prod = a[i] * b[i];
+        #pragma omp atomic
+        sum += prod;
+    }
+    return sum;
+}
+\end{lstlisting}
+
+\section{Kiểm thử tính đúng đắn}
+\label{sec:dot_test}
+
+Do phép cộng dấu phẩy động IEEE~754 không có tính kết hợp tuyệt đối, thứ tự cộng khác nhau giữa bản tuần tự và các luồng OpenMP tạo ra sai số làm tròn nhỏ ở những chữ số thập phân cuối. Bộ kiểm thử tự động \texttt{tests/test\_dot\_product.cpp} nghiệm thu kết quả song song theo tiêu chí sai số tương đối:
+\begin{equation}
+  \text{rel\_err} = \frac{|S_{\text{omp}} - S_{\text{seq}}|}{\max(|S_{\text{seq}}|, 10^{-12})} < 10^{-9}.
+  \label{eq:dot_rel_err}
+\end{equation}
+
+Chương trình kiểm thử chạy tổng cộng \textbf{59 ca kiểm tra} chia làm ba nhóm:
+\begin{enumerate}
+  \item \textbf{Các ca biên và đáp án giải tích (10 ca):} vector rỗng ($N=0 \Rightarrow S=0$), vector một phần tử ($3{,}5 \times (-2{,}0) = -7{,}0$), vector $10^5$ phần tử toàn $1{,}0$ ($S = 10^5$) và cặp vector trực giao có dấu ($S = 0$).
+  \item \textbf{Dữ liệu mẫu từ tệp CSV (4 ca):} đọc \texttt{data/sample\_dot.csv} và đối chiếu đúng đáp án $S = -1{,}0$ trên bản tuần tự và cả ba biến thể OpenMP.
+  \item \textbf{Đối chiếu tích hợp (45 ca):} kiểm tra toàn bộ tổ hợp $3 \text{ cơ chế} \times 3 \text{ lập lịch} \times 5 \text{ mức luồng } \{1, 2, 4, 8, 16\}$ với bản tuần tự trên $N = 200\,000$ phần tử.
+\end{enumerate}
+
+Toàn bộ 59/59 ca kiểm tra đều đạt. Trong 62 cấu hình đo hiệu năng thực tế lên tới $N = 10^8$ phần tử và 32 luồng, sai số tương đối lớn nhất ghi nhận trong \texttt{results/dot\_product\_summary.csv} chỉ ở mức $\le 2 \times 10^{-12}$, nhỏ hơn ngưỡng cho phép ba bậc độ lớn.
+
+\section{Thực nghiệm và phân tích kết quả}
+\label{sec:dot_results}
+
+Các phép đo bài A1 được thực hiện trên CPU 12th Gen Intel Core i5-12500H (12 lõi vật lý / 16 luồng logic, 31{,}74~GB RAM, Windows 11, biên dịch bằng MinGW-W64 \texttt{g++ 13.2.0} với cờ \texttt{-std=c++17 -O3 -fopenmp -Wall -Wextra}). Mỗi cấu hình chạy 1 lượt làm nóng và 7 lượt đo chính thức.
+
+\subsection{Khả năng mở rộng theo kích thước $N$ và số luồng $T$}
+Bảng~\ref{tab:dot_scaling}, Hình~\ref{fig:dot_scaling_time} và Hình~\ref{fig:dot_scaling_speedup} tổng hợp kết quả đo của \texttt{omp\_reduction} (\texttt{schedule(static)}) qua bốn kích thước $N \in \{1\text{M}, 10\text{M}, 50\text{M}, 100\text{M}\}$ với số luồng mở rộng tới $T = 32$.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Thời gian tính toán, mức tăng tốc và hiệu suất của Bài A1 (\texttt{omp\_reduction}, \texttt{static}, 7 lượt đo)}
+  \label{tab:dot_scaling}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{rlrrrrrrr}
+    \toprule
+    $N$ & Phương án & Luồng & Trung vị (ms) & Min--Max (ms) & IQR (ms) & Std (ms) & $S_p$ & $E_p$ (\%) \\
+    \midrule
+    1M & \texttt{seq} & 1 & 0,61 & 0,50--0,68 & 0,10 & 0,07 & 1,00 & 100,0 \\
+    1M & \texttt{omp\_reduction} & 1 & 0,51 & 0,49--0,54 & 0,02 & 0,02 & 1,20 & 120,2 \\
+    1M & \texttt{omp\_reduction} & 2 & 0,58 & 0,41--0,89 & 0,33 & 0,20 & 1,06 & 52,9 \\
+    1M & \texttt{omp\_reduction} & 4 & 0,35 & 0,23--0,44 & 0,09 & 0,08 & 1,76 & 44,0 \\
+    1M & \texttt{omp\_reduction} & 8 & 0,27 & 0,22--0,29 & 0,03 & 0,02 & 2,31 & 28,8 \\
+    1M & \texttt{omp\_reduction} & 12 & 0,36 & 0,25--0,69 & 0,19 & 0,16 & 1,71 & 14,3 \\
+    1M & \texttt{omp\_reduction} & 16 & 0,25 & 0,17--0,50 & 0,11 & 0,12 & 2,46 & 15,3 \\
+    1M & \texttt{omp\_reduction} & 24 & \textbf{0,20} & 0,13--0,21 & 0,02 & 0,03 & \textbf{3,11} & 13,0 \\
+    1M & \texttt{omp\_reduction} & 32 & 0,21 & 0,20--0,25 & 0,02 & 0,02 & 2,99 & 9,3 \\
+    \midrule
+    10M & \texttt{seq} & 1 & 7,71 & 6,89--9,22 & 0,76 & 0,76 & 1,00 & 100,0 \\
+    10M & \texttt{omp\_reduction} & 1 & 7,95 & 7,34--8,53 & 0,46 & 0,43 & 0,97 & 97,0 \\
+    10M & \texttt{omp\_reduction} & 2 & 5,59 & 5,22--5,97 & 0,43 & 0,29 & 1,38 & 69,0 \\
+    10M & \texttt{omp\_reduction} & 4 & 5,17 & 4,32--6,03 & 1,15 & 0,71 & 1,49 & 37,3 \\
+    10M & \texttt{omp\_reduction} & 8 & 4,58 & 4,12--4,69 & 0,24 & 0,21 & 1,68 & 21,1 \\
+    10M & \texttt{omp\_reduction} & 12 & \textbf{4,37} & 4,17--5,65 & 0,29 & 0,52 & \textbf{1,77} & 14,7 \\
+    10M & \texttt{omp\_reduction} & 16 & 4,57 & 4,18--5,42 & 0,57 & 0,46 & 1,69 & 10,5 \\
+    10M & \texttt{omp\_reduction} & 24 & 4,43 & 4,16--4,87 & 0,21 & 0,23 & 1,74 & 7,3 \\
+    10M & \texttt{omp\_reduction} & 32 & 4,75 & 4,21--5,62 & 0,23 & 0,43 & 1,62 & 5,1 \\
+    \midrule
+    50M & \texttt{seq} & 1 & 46,40 & 42,61--67,23 & 9,48 & 9,21 & 1,00 & 100,0 \\
+    50M & \texttt{omp\_reduction} & 1 & 60,59 & 46,31--71,63 & 16,34 & 10,12 & 0,77 & 76,6 \\
+    50M & \texttt{omp\_reduction} & 2 & 27,34 & 26,26--29,43 & 2,38 & 1,35 & 1,70 & 84,9 \\
+    50M & \texttt{omp\_reduction} & 4 & 26,59 & 23,23--27,12 & 0,90 & 1,35 & 1,75 & 43,6 \\
+    50M & \texttt{omp\_reduction} & 8 & 24,69 & 21,94--26,42 & 2,44 & 1,65 & 1,88 & 23,5 \\
+    50M & \texttt{omp\_reduction} & 12 & 24,28 & 21,87--26,42 & 3,20 & 1,91 & 1,91 & 15,9 \\
+    50M & \texttt{omp\_reduction} & 16 & 24,13 & 23,09--25,74 & 0,83 & 0,85 & 1,92 & 12,0 \\
+    50M & \texttt{omp\_reduction} & 24 & 27,74 & 24,82--34,50 & 5,88 & 4,09 & 1,67 & 7,0 \\
+    50M & \texttt{omp\_reduction} & 32 & \textbf{23,40} & 21,34--26,88 & 1,25 & 1,74 & \textbf{1,98} & 6,2 \\
+    \midrule
+    100M & \texttt{seq} & 1 & 137,15 & 127,21--149,36 & 13,03 & 8,42 & 1,00 & 100,0 \\
+    100M & \texttt{omp\_reduction} & 1 & 137,23 & 125,46--151,20 & 8,92 & 8,60 & 1,00 & 99,9 \\
+    100M & \texttt{omp\_reduction} & 2 & 77,22 & 72,66--83,73 & 5,94 & 4,18 & 1,78 & 88,8 \\
+    100M & \texttt{omp\_reduction} & 4 & 56,74 & 54,74--59,80 & 1,21 & 1,63 & 2,42 & 60,4 \\
+    100M & \texttt{omp\_reduction} & 8 & 49,90 & 47,36--57,70 & 4,91 & 3,85 & 2,75 & 34,4 \\
+    100M & \texttt{omp\_reduction} & 12 & 50,00 & 44,87--55,61 & 5,29 & 3,94 & 2,74 & 22,9 \\
+    100M & \texttt{omp\_reduction} & 16 & 46,91 & 45,10--52,53 & 2,07 & 2,45 & 2,92 & 18,3 \\
+    100M & \texttt{omp\_reduction} & 24 & 48,65 & 46,59--60,61 & 5,56 & 5,42 & 2,82 & 11,8 \\
+    100M & \texttt{omp\_reduction} & 32 & \textbf{45,51} & 42,50--48,83 & 2,24 & 2,10 & \textbf{3,01} & 9,4 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/dot_scaling_time.png}
+  \caption{Thời gian tính toán (trung vị, IQR và Min--Max) của Bài A1 theo số luồng trên bốn quy mô dữ liệu $N \in \{1\text{M}, 10\text{M}, 50\text{M}, 100\text{M}\}$.}
+  \label{fig:dot_scaling_time}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/dot_scaling_speedup_efficiency.png}
+  \caption{Mức tăng tốc (Speedup) và hiệu suất (Efficiency) của Bài A1 (\texttt{omp\_reduction}, \texttt{static}) cùng ngưỡng phần cứng 16 luồng.}
+  \label{fig:dot_scaling_speedup}
+\end{figure}
+
+Ở quy mô lớn nhất $N = 100\text{M}$ ($1{,}6$~GB dữ liệu), bản tuần tự mất $137{,}15$~ms, tương ứng tốc độ đọc hữu ích khoảng $11{,}67$~GB/s. Khi tăng lên 8 và 16 luồng, thời gian giảm xuống còn $49{,}90$~ms và $46{,}91$~ms (tốc độ đọc xấp xỉ $34{,}1$~GB/s), cho thấy băng thông RAM bắt đầu bão hòa ngay quanh $T = 8$--$16$ với mức tăng tốc $2{,}75$--$3{,}01$ lần. Khi đẩy tiếp lên 24 và 32 luồng, đường Speedup gần như đi ngang hoặc tụt nhẹ ($N = 10\text{M}$ giảm từ $1{,}77$ ở 12T xuống $1{,}62$ ở 32T; $N = 50\text{M}$ tụt về $1{,}67$ ở 24T kèm IQR tăng từ $0{,}83$~ms lên $5{,}88$~ms), trong khi hiệu suất $E_p$ rơi xuống còn $5{,}1\%$--$9{,}4\%$ ở 32 luồng.
+
+Cần lưu ý hai điểm dao động trong bảng đo: tại $N = 1\text{M}$, hai vector chiếm 16~MB nằm gọn trong L3 Cache (18~MB) nên thời gian chạy dưới 1~ms, dễ bị ảnh hưởng bởi dao động xung nhịp (như mốc $S_1 = 1{,}20$ khi \texttt{omp\_reduction} 1 luồng đo $0{,}51$~ms so với $0{,}61$~ms của \texttt{seq}); tương tự tại $N = 50\text{M}$, bản \texttt{omp\_reduction} 1 luồng có IQR lớn ($16{,}34$~ms) làm $S_1 = 0{,}77$. Vì vậy, xu hướng ở $N = 100\text{M}$ phản ánh ổn định nhất giới hạn băng thông của bài toán.
+
+\subsection{So sánh các cơ chế đồng bộ và chiến lược lập lịch}
+Bảng~\ref{tab:dot_methods_sched}, Hình~\ref{fig:dot_methods} và Hình~\ref{fig:dot_schedule} trình bày kết quả đối chứng tại $N = 50\text{M}$ (800~MB dữ liệu, mốc tuần tự riêng của đợt đo này là $63{,}08$~ms, IQR $= 2{,}21$~ms) với $T \in \{1, 4, 8, 16, 32\}$.
+
+\begin{table}[htbp]
+  \centering
+  \caption{So sánh ba cơ chế đồng bộ và ba chiến lược lập lịch tại $N = 50\text{M}$ (7 lượt đo, mốc \texttt{seq} $= 63{,}08$~ms)}
+  \label{tab:dot_methods_sched}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llrrrrrrr}
+    \toprule
+    Phương án & Lập lịch & Luồng & Trung vị (ms) & Min--Max (ms) & IQR (ms) & Std (ms) & $S_p$ & $E_p$ (\%) \\
+    \midrule
+    \texttt{seq} & \texttt{static} & 1 & 63,08 & 59,93--67,46 & 2,21 & 2,43 & 1,00 & 100,0 \\
+    \midrule
+    \texttt{omp\_reduction} & \texttt{static} & 1 & 62,11 & 60,47--64,55 & 0,72 & 1,23 & 1,02 & 101,6 \\
+    \texttt{omp\_reduction} & \texttt{static} & 4 & 29,60 & 25,79--30,55 & 2,39 & 1,91 & 2,13 & 53,3 \\
+    \texttt{omp\_reduction} & \texttt{static} & 8 & 30,57 & 25,70--36,51 & 4,67 & 3,75 & 2,06 & 25,8 \\
+    \texttt{omp\_reduction} & \texttt{static} & 16 & \textbf{22,76} & 22,26--23,49 & \textbf{0,27} & 0,40 & \textbf{2,77} & 17,3 \\
+    \texttt{omp\_reduction} & \texttt{static} & 32 & 23,78 & 22,10--24,50 & 0,64 & 0,82 & 2,65 & 8,3 \\
+    \midrule
+    \texttt{omp\_local\_padded} & \texttt{static} & 1 & 63,41 & 60,20--72,08 & 2,13 & 3,90 & 0,99 & 99,5 \\
+    \texttt{omp\_local\_padded} & \texttt{static} & 4 & 30,06 & 27,62--30,95 & 1,99 & 1,31 & 2,10 & 52,5 \\
+    \texttt{omp\_local\_padded} & \texttt{static} & 8 & \textbf{24,78} & 23,11--28,98 & 2,26 & 2,02 & \textbf{2,55} & 31,8 \\
+    \texttt{omp\_local\_padded} & \texttt{static} & 16 & 28,39 & 23,34--31,04 & 5,26 & 3,17 & 2,22 & 13,9 \\
+    \texttt{omp\_local\_padded} & \texttt{static} & 32 & 25,39 & 24,63--32,23 & 2,49 & 2,69 & 2,48 & 7,8 \\
+    \midrule
+    \texttt{omp\_atomic} & \texttt{static} & 1 & 589,52 & 586,54--599,82 & 7,83 & 5,17 & 0,11 & 10,7 \\
+    \texttt{omp\_atomic} & \texttt{static} & 4 & 3158,94 & 2091,71--3236,65 & 169,02 & 407,94 & 0,02 & 0,5 \\
+    \texttt{omp\_atomic} & \texttt{static} & 8 & 3482,32 & 3379,02--3522,15 & 39,13 & 47,74 & 0,02 & 0,2 \\
+    \texttt{omp\_atomic} & \texttt{static} & 16 & 3488,07 & 3468,96--3541,20 & 31,01 & 25,26 & 0,02 & 0,1 \\
+    \texttt{omp\_atomic} & \texttt{static} & 32 & 3427,81 & 3388,48--3523,25 & 77,72 & 52,30 & 0,02 & 0,1 \\
+    \midrule
+    \texttt{omp\_reduction} & \texttt{dynamic} & 1 & 68,97 & 61,85--98,80 & 3,08 & 11,97 & 0,91 & 91,5 \\
+    \texttt{omp\_reduction} & \texttt{dynamic} & 4 & 37,78 & 36,74--38,99 & 0,86 & 0,80 & 1,67 & 41,7 \\
+    \texttt{omp\_reduction} & \texttt{dynamic} & 8 & 31,54 & 24,64--35,98 & 1,20 & 3,37 & 2,00 & 25,0 \\
+    \texttt{omp\_reduction} & \texttt{dynamic} & 16 & 25,08 & 24,46--27,69 & 1,86 & 1,26 & 2,51 & 15,7 \\
+    \texttt{omp\_reduction} & \texttt{dynamic} & 32 & 25,52 & 24,89--31,84 & 6,30 & 3,43 & 2,47 & 7,7 \\
+    \midrule
+    \texttt{omp\_reduction} & \texttt{guided} & 1 & 71,75 & 69,85--101,92 & 16,50 & 13,06 & 0,88 & 87,9 \\
+    \texttt{omp\_reduction} & \texttt{guided} & 4 & 34,39 & 31,15--37,30 & 3,12 & 2,20 & 1,83 & 45,9 \\
+    \texttt{omp\_reduction} & \texttt{guided} & 8 & 32,30 & 30,82--35,25 & 3,79 & 2,04 & 1,95 & 24,4 \\
+    \texttt{omp\_reduction} & \texttt{guided} & 16 & 30,63 & 27,68--53,80 & 3,82 & 9,18 & 2,06 & 12,9 \\
+    \texttt{omp\_reduction} & \texttt{guided} & 32 & 26,38 & 23,23--29,44 & 3,31 & 2,29 & 2,39 & 7,5 \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/dot_methods_comparison.png}
+  \caption{So sánh thời gian tính toán (thang log) và Speedup giữa \texttt{omp\_reduction}, \texttt{omp\_local\_padded} và \texttt{omp\_atomic} tại $N = 50\text{M}$, \texttt{static}.}
+  \label{fig:dot_methods}
+\end{figure}
+
+Hai phương án cộng cục bộ cho kết quả sát nhau: \texttt{omp\_reduction} với lịch \texttt{static} đạt thời gian thấp nhất ở 16 luồng ($22{,}76$~ms, IQR chỉ $0{,}27$~ms, $S_{16} = 2{,}77$), còn \texttt{omp\_local\_padded} đạt $24{,}78$~ms ở 8 luồng ($S_8 = 2{,}55$) nhờ căn chỉnh \texttt{alignas(64)} loại bỏ false sharing và giữ thứ tự cộng xác định. Ngược lại, \texttt{omp\_atomic} chậm hơn rõ rệt ngay từ 1 luồng ($589{,}52$~ms, chậm hơn tuần tự $9{,}3$ lần vì lệnh nguyên tử cản trở vector hóa SIMD) và tăng vọt lên $3158{,}94$--$3488{,}07$~ms ở 4--32 luồng ($S_p = 0{,}02$, chậm hơn \texttt{omp\_reduction} 16T hơn 153 lần) do mọi luồng liên tục tranh chấp cùng một dòng cache chứa biến \texttt{sum}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/dot_schedule_comparison.png}
+  \caption{So sánh ba chiến lược lập lịch \texttt{static}, \texttt{dynamic(4096)} và \texttt{guided} trên \texttt{omp\_reduction} tại $N = 50\text{M}$.}
+  \label{fig:dot_schedule}
+\end{figure}
+
+Về chiến lược lập lịch (Hình~\ref{fig:dot_schedule}), \texttt{schedule(static)} cho thời gian thấp hơn \texttt{dynamic(4096)} và \texttt{guided} ở hầu hết mức luồng ($22{,}76$~ms so với $25{,}08$~ms và $30{,}63$~ms tại 16 luồng). Nguyên nhân là mỗi phần tử tích vô hướng có khối lượng tính toán hoàn toàn đồng đều, nên lịch động chỉ phát sinh thêm chi phí điều phối khối lặp mà không đem lại lợi ích cân bằng tải đáng kể.
+
+\subsection{Phân tách thời gian khởi tạo và thời gian tính toán}
+Hình~\ref{fig:dot_breakdown} cho thấy lý do cần tách riêng pha sinh dữ liệu khỏi pha tính toán khi đánh giá thuật toán. Tại $N = 100\text{M}$, hàm \texttt{generate\_vectors} chạy tuần tự bằng \texttt{mt19937\_64} tốn $2324{,}37$~ms (chiếm $94{,}4\%$ tổng thời gian chạy tuần tự $2461{,}52$~ms), trong khi bản thân phép tính tích vô hướng chỉ mất $137{,}15$~ms (giảm xuống $46{,}91$~ms ở 16 luồng). Theo định luật Amdahl~\eqref{eq:amdahl}, nếu tính gộp cả pha khởi tạo tuần tự thì mức tăng tốc toàn tiến trình chỉ còn $2461{,}52 / 2371{,}29 \approx 1{,}04$ lần, che khuất hoàn toàn tác dụng song song hóa của hạt nhân tính toán.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../results/figures/dot_time_breakdown.png}
+  \caption{So sánh thời gian khởi tạo dữ liệu (\texttt{init\_ms}) và thời gian tính toán (\texttt{compute\_ms}) của Bài A1 tại $N \in \{10\text{M}, 50\text{M}, 100\text{M}\}$.}
+  \label{fig:dot_breakdown}
+\end{figure}

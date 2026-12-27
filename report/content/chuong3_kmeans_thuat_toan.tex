@@ -1,0 +1,155 @@
+\chapter{Thuật toán K-means song song}
+\label{ch:kmeans_algo}
+
+\section{Cơ sở toán học và thuật toán Lloyd}
+\label{sec:kmeans_math}
+
+Cho tập dữ liệu $X = \{\mathbf{x}_0, \mathbf{x}_1, \dots, \mathbf{x}_{N-1}\} \subset \mathbb{R}^D$ gồm $N$ điểm trong không gian $D$ chiều và số cụm $K$ ($1 \le K \le N$). Gọi $C = \{\mathbf{c}_0, \dots, \mathbf{c}_{K-1}\}$ là tập $K$ tâm cụm và $\mathbf{y} = (y_0, \dots, y_{N-1})$ với $y_i \in \{0, \dots, K-1\}$ là nhãn cụm của từng điểm. Thuật toán K-means~\cite{lloyd1982least, macqueen1967methods} tìm cặp $(\mathbf{y}, C)$ cực tiểu hóa tổng bình phương khoảng cách nội cụm (\textit{Inertia / WCSS / SSE}):
+\begin{equation}
+  J(\mathbf{y}, C) = \sum_{c=0}^{K-1} \sum_{y_i = c} \|\mathbf{x}_i - \mathbf{c}_c\|_2^2
+                   = \sum_{i=0}^{N-1} \sum_{j=0}^{D-1} \bigl(x_{i,j} - c_{y_i, j}\bigr)^2.
+  \label{eq:kmeans_sse}
+\end{equation}
+
+Bắt đầu từ bộ tâm khởi tạo $C^{(0)}$, thuật toán Lloyd lặp tối đa \texttt{max\_iters} vòng gồm hai pha:
+\begin{enumerate}
+  \item \textbf{Pha gán cụm (Assignment):} giữ nguyên bộ tâm $C^{(r)}$, xếp mỗi điểm $\mathbf{x}_i$ về tâm gần nhất theo bình phương khoảng cách Euclid (không cần khai căn \texttt{std::sqrt} vì hàm căn đồng biến trên $[0, +\infty)$). Khi một điểm cách đều nhiều tâm, chương trình chọn chỉ số cụm nhỏ nhất:
+  \begin{equation}
+    y_i^{(r)} = \min \Bigl(\arg\min_{0 \le c < K} \|\mathbf{x}_i - \mathbf{c}_c^{(r)}\|_2^2\Bigr).
+  \end{equation}
+  \item \textbf{Pha cập nhật tâm (Update):} tính trung bình cộng tọa độ các điểm thuộc từng cụm $c$. Nếu một cụm bị rỗng (\texttt{counts[c] == 0}), chương trình chọn điểm có khoảng cách bình phương tới tâm hiện tại lớn nhất làm tâm mới để tránh phép chia cho 0 (\texttt{NaN}).
+\end{enumerate}
+
+Cuối mỗi vòng, chương trình tính độ dịch chuyển bình phương lớn nhất $\Delta_r = \max_{0 \le c < K} \|\mathbf{c}_c^{(r+1)} - \mathbf{c}_c^{(r)}\|_2^2$ và dừng sớm nếu $\Delta_r \le \text{tol}^2$. Sau khi thoát vòng lặp, chương trình tính lại giá trị Inertia cuối $J$ theo bộ tâm mới nhất với chi phí $O(N \cdot D)$. Bảng~\ref{tab:kmeans_complexity} tóm tắt khối lượng tính toán và dữ liệu ghi của từng công đoạn trong một vòng Lloyd.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Khối lượng tính toán và dữ liệu ghi trong một vòng Lloyd với $T$ luồng}
+  \label{tab:kmeans_complexity}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lll}
+    \toprule
+    Công đoạn & Khối lượng tính toán & Dữ liệu cần ghi \\
+    \midrule
+    Pha gán cụm (so $N$ điểm với $K$ tâm) & $\Theta(N \cdot K \cdot D)$ & $N$ nhãn, $N$ khoảng cách, \texttt{inertia} \\
+    Cộng dồn cục bộ ở pha cập nhật & $\Theta(N \cdot D)$ & $T$ mảng riêng cỡ $K \cdot D$ và $K$ \\
+    Gộp $T$ mảng cục bộ trong \texttt{critical} & $\Theta(T \cdot K \cdot D)$ & Mảng chung cỡ $K \cdot D$ và $K$ \\
+    Chia trung bình và kiểm tra hội tụ & $O(K \cdot D)$ & $K \cdot D$ tọa độ tâm mới \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\section{Các phương pháp khởi tạo tâm}
+\label{sec:kmeans_init}
+
+Dữ liệu thử nghiệm tổng hợp gồm các cụm điểm Gaussian sinh trong RAM bằng tệp \texttt{kmeans\_data.cpp} (thư mục \texttt{src/kmeans/}) với bộ sinh \texttt{std::mt19937\_64} và hạt giống cố định. Chương trình hỗ trợ hai phương pháp khởi tạo tâm ban đầu:
+\begin{itemize}
+  \item \textbf{Random (Forgy):} dùng xáo trộn từng phần Fisher--Yates để chọn ngẫu nhiên $K$ chỉ số phân biệt từ $\{0, \dots, N-1\}$ rồi chép tọa độ tương ứng làm tâm ban đầu. Cách này có chi phí rất nhỏ ($O(N + K \cdot D)$), nhưng nhiều tâm đầu có thể rơi trùng vào cùng một cụm tự nhiên.
+  \item \textbf{K-Means++~\cite{arthur2007kmeanspp}:} chọn đều tâm đầu tiên, sau đó lần lượt chọn $K - 1$ tâm tiếp theo với xác suất tỷ lệ với bình phương khoảng cách ngắn nhất tới tập tâm đã chọn $D(\mathbf{x}_i)^2 = \min_{0 \le m < c} \|\mathbf{x}_i - \mathbf{c}_m\|_2^2$:
+  \begin{equation}
+    \Pr(i \mid C') = \frac{D(\mathbf{x}_i)^2}{\sum_{\ell=0}^{N-1} D(\mathbf{x}_\ell)^2}.
+    \label{eq:kmeanspp_prob}
+  \end{equation}
+  Trong bản OpenMP (\texttt{init\_kmeans\_pp}), bước cập nhật mảng \texttt{min\_dist\_sq[i]} và tính tổng trọng số \texttt{sum\_dist\_sq} trên $N$ điểm được song song hóa bằng \texttt{\#pragma omp parallel for reduction(+:sum\_dist\_sq)}, giúp giảm đáng kể thời gian khởi tạo khi $N$ và $K$ lớn.
+\end{itemize}
+
+\section{Thiết kế song song theo phương pháp PCAM}
+\label{sec:kmeans_pcam}
+
+Khác với bài tích vô hướng, pha gán cụm của K-means có độ phức tạp $O(N \cdot K \cdot D)$ trong khi lượng dữ liệu điểm cần đọc là $O(N \cdot D)$ (còn mảng tâm $K \cdot D$ rất nhỏ, nằm gọn trong bộ nhớ đệm L1/L2). Mật độ tính toán cao giúp thuật toán khai thác tốt nhiều nhân CPU. Thiết kế PCAM (lưu tại \texttt{docs/pcam\_kmeans.md}) gồm bốn bước:
+\begin{itemize}
+  \item \textbf{Phân hoạch:} vì $N \gg K, D$, chia việc theo chỉ số điểm $i \in \{0, \dots, N-1\}$ ở tất cả các pha có chi phí $O(N)$ trở lên (cập nhật $D(\mathbf{x}_i)^2$ trong K-Means++, pha gán cụm, pha cộng dồn cập nhật tâm và bước tính Inertia cuối).
+  \item \textbf{Giao tiếp và đồng bộ:} mảng dữ liệu \texttt{ds.data} và mảng tâm \texttt{centroids} chỉ đọc trong pha gán cụm; biến \texttt{inertia} được tổng hợp bằng \texttt{reduction(+:inertia)}. Sang pha cập nhật tâm, nhiều điểm ở các luồng khác nhau có thể mang cùng nhãn $c$, nên nếu ghi thẳng vào \texttt{new\_centroids} và \texttt{counts} sẽ phát sinh tranh chấp dữ liệu. Nhóm dùng chiến lược \textbf{tích lũy cục bộ rồi gộp trong \texttt{critical}} (Hình~\ref{fig:kmeans_dataflow}): mỗi luồng tự cộng vào \texttt{local\_sums} và \texttt{local\_counts} riêng, sau khi duyệt hết phần điểm của mình mới vào \texttt{\#pragma omp critical} đúng một lần để gộp vào mảng chung. Số lần vào vùng găng giảm từ $O(N \cdot D)$ xuống đúng $T$ lần mỗi vòng lặp.
+  \item \textbf{Gom tác vụ:} dùng cơ chế chia tĩnh mặc định của OpenMP để gom thành $T$ đoạn điểm liên tiếp cỡ $\approx N/T$, giúp các luồng quét tuần tự trên mảng phẳng \texttt{ds.data} với tính cục bộ bộ nhớ đệm cao.
+  \item \textbf{Ánh xạ:} chạy thực nghiệm trên CPU Intel Core i5-12500H (12 nhân vật lý / 16 luồng logic) với dãy số luồng $T \in \{1, 2, 4, 8, 12, 16, 24, 32\}$ để quan sát đầy đủ vùng tăng tốc trên P-core ($T \le 4$), điểm bão hòa quanh ngưỡng phần cứng ($T = 12$--$16$) và vùng quá tải luồng ($T = 24, 32$).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \fbox{%
+    \begin{minipage}{0.92\textwidth}
+      \centering
+      \vspace{4pt}
+      \textbf{Dữ liệu \texttt{ds.data} ($N \times D$) và bộ tâm \texttt{centroids} ($K \times D$) dùng chung (chỉ đọc)}\\[4pt]
+      $\downarrow$ \textit{Pha 1: Gán cụm độc lập theo điểm (\texttt{parallel for reduction(+:inertia)})}\\[4pt]
+      \begin{small}
+      \begin{tabular}{c|c|c}
+        \hline
+        Luồng $0$ ($B_0$) & Luồng $t$ ($B_t$) & Luồng $T-1$ ($B_{T-1}$) \\
+        \texttt{local\_sums}, \texttt{local\_counts} & \texttt{local\_sums}, \texttt{local\_counts} & \texttt{local\_sums}, \texttt{local\_counts} \\
+        \hline
+      \end{tabular}
+      \end{small}\\[5pt]
+      $\downarrow$ \textit{Pha 2: Mỗi luồng vào \texttt{\#pragma omp critical} đúng 1 lần để gộp vào mảng chung}\\[4pt]
+      \texttt{new\_centroids}, \texttt{counts} $\;\longrightarrow\;$ Chia trung bình \& tính $\Delta_r$ $\;\longrightarrow\;$ Dừng hoặc lặp tiếp
+      \vspace{4pt}
+    \end{minipage}%
+  }
+  \caption{Luồng dữ liệu của chiến lược tích lũy cục bộ kết hợp \texttt{critical} trong \texttt{kmeans\_omp.cpp}.}
+  \label{fig:kmeans_dataflow}
+\end{figure}
+
+Minh họa với bộ dữ liệu mẫu 2D trong tệp \texttt{data/sample\_kmeans\_2d.csv} (12 điểm chia quanh ba tâm $(0,0)$, $(10,0)$, $(0,10)$) khi chia cho 2 luồng: luồng 0 xử lý 6 điểm đầu ($i = 0 \dots 5$), luồng 1 xử lý 6 điểm sau ($i = 6 \dots 11$). Ở Pha 1, cả hai luồng gán nhãn độc lập; ở Pha 2, mỗi luồng cộng tọa độ và đếm số điểm vào mảng cục bộ riêng rồi vào vùng \texttt{critical} đúng 1 lần để cộng dồn về mảng chung, cho ra đúng ba tâm $(0,0)$, $(10,0)$, $(0,10)$ với $\text{SSE} = 12{,}0$ trùng khớp hoàn toàn bản tuần tự.
+
+\section{Cài đặt tuần tự và song song OpenMP}
+\label{sec:kmeans_impl}
+
+Toàn bộ dữ liệu $N$ điểm và $K$ tâm cụm được tổ chức dạng mảng phẳng liên tiếp (\texttt{std::vector<double>} kích thước $N \cdot D$ và $K \cdot D$, truy cập tọa độ thứ $j$ của điểm $i$ qua \texttt{ds.data[i * d + j]}) để tránh cấp phát rời rạc và tăng tính cục bộ bộ nhớ đệm. Mã nguồn nằm trong \texttt{src/kmeans/} gồm \texttt{kmeans.hpp}, \texttt{kmeans\_data.cpp}, \texttt{kmeans\_seq.cpp}, \texttt{kmeans\_omp.cpp} và chương trình benchmark \texttt{main.cpp}.
+
+Đoạn mã~\ref{lst:kmeans_omp_core} trích trực tiếp hai bước cốt lõi của vòng lặp Lloyd trong tệp \texttt{kmeans\_omp.cpp}.
+
+\begin{lstlisting}[language=C++, caption={Pha gán cụm và pha cập nhật tâm song song trong \texttt{src/kmeans/kmeans\_omp.cpp}}, label={lst:kmeans_omp_core}]
+// Buoc 2a: Chia deu N diem cho cac luong tim cum gan nhat
+#pragma omp parallel for num_threads(threads) reduction(+:inertia)
+for (int i = 0; i < n; i++) {
+    int best_cluster = 0;
+    double best_dist = squared_distance(&ds.data[i * d], &res.centroids[0], d);
+    for (int c = 1; c < k; c++) {
+        double dist = squared_distance(&ds.data[i * d], &res.centroids[c * d], d);
+        if (dist < best_dist) {
+            best_dist = dist;
+            best_cluster = c;
+        }
+    }
+    res.labels[i] = best_cluster;
+    point_dist_sq[i] = best_dist;
+    inertia += best_dist;
+}
+
+// Buoc 2b: Cong don cuc bo tren tung luong, sau do gop 1 lan trong critical
+#pragma omp parallel num_threads(threads)
+{
+    std::vector<double> local_sums(k * d, 0.0);
+    std::vector<int> local_counts(k, 0);
+
+    #pragma omp for
+    for (int i = 0; i < n; i++) {
+        int c = res.labels[i];
+        local_counts[c]++;
+        for (int j = 0; j < d; j++) {
+            local_sums[c * d + j] += ds.data[i * d + j];
+        }
+    }
+
+    #pragma omp critical
+    {
+        for (int c = 0; c < k; c++) counts[c] += local_counts[c];
+        for (int x = 0; x < k * d; x++) new_centroids[x] += local_sums[x];
+    }
+}
+\end{lstlisting}
+
+\section{Kiểm thử tính đúng đắn}
+\label{sec:kmeans_test}
+
+Trước khi đo hiệu năng, bộ kiểm thử tự động \texttt{tests/test\_kmeans.cpp} (chạy qua \texttt{scripts/run\_tests.bat}) kiểm tra \textbf{25 ca} thuộc năm nhóm:
+\begin{enumerate}
+  \item \textbf{Đáp án giải tích 2D (\texttt{data/sample\_kmeans\_2d.csv}):} 12 điểm phân bố quanh 3 tâm $(0,0)$, $(10,0)$, $(0,10)$ có $\text{SSE} = 12{,}0$; cả bản tuần tự và OpenMP ở $T \in \{1, 4, 8\}$ đều hội tụ đúng 3 tâm, sai số SSE $< 10^{-9}$ và 0 điểm lệch nhãn.
+  \item \textbf{Tính đơn điệu của hàm mục tiêu:} xác nhận Inertia không tăng qua các bước lặp liên tiếp ở cả \texttt{seq} và \texttt{omp}, đồng thời khớp nhau giữa hai bản.
+  \item \textbf{Đối chiếu song song với tuần tự ở nhiều chiều và số luồng:} chạy trên dữ liệu 2D và 8D ($N = 5\,000, K = 8$) với cả \texttt{Random} và \texttt{K-Means++} trên $T \in \{1, 2, 4, 8, 16\}$; mọi cấu hình đạt 0 điểm lệch nhãn và sai số tương đối Inertia $< 10^{-9}$.
+  \item \textbf{Các trường hợp biên:} 120 điểm trùng nhau hoàn toàn (ép phát sinh cụm rỗng, xác nhận không xuất hiện \texttt{NaN}/\texttt{Inf} và $\text{SSE} = 0$), trường hợp $K = 1$ (tâm trùng trung bình mẫu), $K = N$ ($\text{SSE} = 0$) và kiểm tra ném ngoại lệ khi dữ liệu rỗng hoặc $K > N$.
+  \item \textbf{Chất lượng khởi tạo:} qua 10 seed độc lập trên tập 12 cụm tách biệt, trung bình Inertia của \texttt{K-Means++} luôn nhỏ hơn hoặc bằng \texttt{Random}.
+\end{enumerate}
+
+Toàn bộ 25/25 ca kiểm thử đều đạt. Ngoài ra, trong toàn bộ 67 cấu hình benchmark quy mô lớn ở Chương 4 (bao gồm cả 24 và 32 luồng), số điểm lệch nhãn giữa bản OpenMP và tuần tự luôn bằng 0 (\texttt{mismatches\_vs\_seq = 0}, \texttt{inertia\_rel\_diff = 0}).
