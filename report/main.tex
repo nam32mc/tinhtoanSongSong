@@ -81,7 +81,7 @@
   \noindent\hspace{1.8cm}
   \begin{tabular}{@{}l@{\hspace{1.0cm}}l@{}}
     \textbf{Giảng viên hướng dẫn:} & TS. Vũ Thành Nam \\[8pt]
-    \textbf{Tác giả:}              & Nhóm 21 \\[8pt]
+    \textbf{Tác giả:}              & Nhóm 27 \\[8pt]
     \textbf{Sinh viên thực hiện:}  & Đỗ Hoàng Lịch -- 20237352 \\[5pt]
                                    & Trần Sơn Nam -- 20237370 \\
   \end{tabular}
@@ -102,7 +102,7 @@
 
 Với sự phổ biến của bộ xử lý đa nhân, việc khai thác đồng thời nhiều luồng thực thi là hướng tiếp cận thiết thực để giảm thời gian xử lý khi tập dữ liệu đạt quy mô hàng triệu phần tử. Dù vậy, hiệu quả tăng tốc trong thực tế không chỉ phụ thuộc vào số nhân CPU mà còn chịu chi phối bởi băng thông bộ nhớ, chi phí đồng bộ khi nhiều luồng ghi chung dữ liệu và tỷ phần các công đoạn vẫn chạy tuần tự.
 
-Báo cáo này tổng hợp kết quả thực hiện đồ án học phần \textit{Lập trình tính toán song song (2026-1)} của Nhóm 21 trên nền tảng C++17 và OpenMP với hai nội dung:
+Báo cáo này tổng hợp kết quả thực hiện đồ án học phần \textit{Lập trình tính toán song song (2026-1)} của Nhóm 27 trên nền tảng C++17 và OpenMP với hai nội dung:
 \begin{itemize}
   \item \textbf{Bài chung A1 (Tính tích vô hướng hai vector):} khảo sát một phép toán có cường độ tính toán thấp (0{,}125 FLOP/byte), đối chiếu ba cơ chế tổng hợp kết quả (\texttt{reduction}, \texttt{local\_padded} căn chỉnh 64 byte và \texttt{atomic}) cùng ba chiến lược lập lịch (\texttt{static}, \texttt{dynamic}, \texttt{guided}) trên quy mô đến $10^8$ phần tử.
   \item \textbf{Bài riêng A2 --- Chủ đề 6 (Phân cụm K-means song song):} cài đặt thuật toán K-means đa chiều dạng tuần tự và song song OpenMP (gồm song song hóa bước tính khoảng cách trong \texttt{K-Means++}, pha gán cụm dùng \texttt{reduction} và pha cập nhật tâm dùng tích lũy cục bộ kết hợp \texttt{critical}), sau đó đo đạc theo số điểm, số chiều, số cụm, phương pháp khởi tạo và số luồng mở rộng tới 32 luồng để quan sát điểm bão hòa lẫn quá tải luồng.
@@ -114,7 +114,7 @@ Nhóm xin gửi lời cảm ơn tới \textbf{TS. Vũ Thành Nam} đã hướng 
 
 \vspace{0.6cm}
 \begin{flushright}
-  \textit{Nhóm 21}
+  \textit{Nhóm 27}
 \end{flushright}
 
 \clearpage
